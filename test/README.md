@@ -23,8 +23,13 @@
 с `TARGET_HOST "example.com"`.
 
 Перед запуском укажите IP компьютера в `test/stage6_test/config.h`
-(`TARGET_HOST`, по умолчанию `192.168.1.3`) и разрешите порт `8443` в
-брандмауэре.
+(`TEST_TARGET_HOST`, по умолчанию `192.168.1.3`) и разрешите порт `8443` в
+брандмауэре. IP можно переопределить build flag, не редактируя файл:
+
+```bash
+pio run -d test/stage6_test -e stage6_test \
+  --project-option 'build_flags=-D TEST_TARGET_HOST=\"192.168.1.42\"'
+```
 
 ```bash
 python test/stage6_test/server/server.py

@@ -3,8 +3,13 @@
 #include "../../include/config.h"
 
 // Local test overrides: LAN HTTPS server, short intervals for scenario tests.
+// IP компьютера с тестовым сервером можно переопределить build flag:
+//   -D TEST_TARGET_HOST='"192.168.1.42"'
+#ifndef TEST_TARGET_HOST
+#define TEST_TARGET_HOST "192.168.1.3"
+#endif
 #undef TARGET_HOST
-#define TARGET_HOST "192.168.1.3"
+#define TARGET_HOST TEST_TARGET_HOST
 
 #undef TARGET_PORT
 #define TARGET_PORT 8443
