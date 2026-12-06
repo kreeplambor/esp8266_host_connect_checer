@@ -20,6 +20,12 @@ __pycache__/
 test/stage6_test/server/key.pem
 test/stage6_test/server/cert.pem
 
+# Agent-only working files and bitmap design sources (kept locally, not published)
+AGENTS.md
+plan.md
+bitmaps/*.vc
+bitmaps/*.txt
+
 # OS
 Thumbs.db
 .DS_Store

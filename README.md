@@ -79,7 +79,8 @@ git update-index --no-skip-worktree include/config.h
 Этапы 0–6 реализованы и проверены на железе. Этап 7 (надёжность и приёмка)
 ещё не закрыт: остаются 24-часовой прогон, 100+ циклов reconnect/check,
 реальная потеря питания, слуховые тесты буззера и утверждение финальных
-bitmap. Подробности и чек-лист — в `plan.md`.
+bitmap. Подробности и чек-лист ведутся локально в `plan.md`; служебные файлы
+агента в репозиторий не входят.
 
 ## Зависимости и версии
 
@@ -180,8 +181,6 @@ pio run -t upload --upload-port COM3
 ```text
 .
 ├── platformio.ini          # production-сборка nodemcuv2
-├── plan.md                 # требования, этапы и результаты проверок
-├── AGENTS.md               # инструкции для агентов/разработчиков
 ├── README.md               # этот файл
 ├── README-EN.md            # английская версия
 ├── CHANGELOG.md            # история изменений
@@ -209,22 +208,25 @@ pio run -t upload --upload-port COM3
 │   ├── stage6_test/        # сценарии Stage 6 + локальный HTTPS-сервер
 │   └── ...
 ├── .github/workflows/      # CI-сборка
-├── wifi-25.h / wifi-50.h / wifi-75.h / wifi-100.h  # RSSI-битмапы 24×8
-├── maket.vc / maket.txt
-├── maket_host-error.vc / maket_host-error.txt
-└── maket_wifi-error.vc / maket_wifi-error.txt
+└── bitmaps/
+    ├── wifi-25.h … wifi-100.h  # RSSI-битмапы 24×8
+    ├── status-ok.h             # «галочка»: хост доступен
+    └── status-alarm.h          # «крестик»: сервис недоступен
 ```
+
+> `AGENTS.md`, `plan.md` и исходники макетов `bitmaps/*.vc|*.txt` ведутся
+> локально и в репозиторий не входят.
 
 ## Ограничения
 
 - TLS-сертификат не проверяется (`setInsecure()`).
 - `HttpChecker::check()` блокирует основной цикл на время проверки; TLS-
   рукопожатие в core 3.1.2 может занимать до ~15 с.
-- Финальные bitmap 64×48 из `maket.vc`/`maket_host-error.vc` ещё не
-  утверждены; текущие иконки — временные.
+- Финальные bitmap 64×48 из локальных макетов `bitmaps/status-ok.vc` и
+  `bitmaps/status-alarm.vc` ещё не утверждены; текущие иконки — временные.
 - Буззер не установлен: слуховые и транзисторные тесты не закрыты.
-- Английский перевод есть только у README; `plan.md` и `AGENTS.md` — на
-  русском.
+- Служебные файлы `AGENTS.md` и `plan.md` не входят в репозиторий и ведутся
+  локально на русском.
 
 ## Лицензия
 

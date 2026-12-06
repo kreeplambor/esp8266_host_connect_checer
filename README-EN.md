@@ -79,8 +79,9 @@ git update-index --no-skip-worktree include/config.h
 
 Stages 0–6 are implemented and verified on hardware. Stage 7 (reliability and
 acceptance) is not closed yet: the 24-hour run, 100+ reconnect/check cycles,
-real power loss, audible buzzer tests, and final bitmaps remain open. See
-`plan.md` for details and the checklist.
+real power loss, audible buzzer tests, and final bitmaps remain open. Details
+and the checklist are kept locally in `plan.md`; agent-only files are not part
+of the repository.
 
 ## Dependencies and versions
 
@@ -183,8 +184,6 @@ pio run -t upload --upload-port COM3
 ```text
 .
 ├── platformio.ini          # production nodemcuv2 build
-├── plan.md                 # requirements, stages and test results
-├── AGENTS.md               # instructions for agents/developers
 ├── README.md               # Russian version
 ├── README-EN.md            # this file
 ├── CHANGELOG.md            # change history
@@ -212,23 +211,27 @@ pio run -t upload --upload-port COM3
 │   ├── stage6_test/        # Stage 6 scenarios + local HTTPS server
 │   └── ...
 ├── .github/workflows/      # CI build
-├── wifi-25.h / wifi-50.h / wifi-75.h / wifi-100.h  # 24×8 RSSI bitmaps
-├── maket.vc / maket.txt
-├── maket_host-error.vc / maket_host-error.txt
-└── maket_wifi-error.vc / maket_wifi-error.txt
+└── bitmaps/
+    ├── wifi-25.h … wifi-100.h  # 24×8 RSSI bitmaps
+    ├── status-ok.h             # checkmark: host is available
+    └── status-alarm.h          # cross: service is unavailable
 ```
+
+> `AGENTS.md`, `plan.md` and the bitmap design sources `bitmaps/*.vc|*.txt` are
+> kept locally and are not part of the repository.
 
 ## Limitations
 
 - TLS certificates are not validated (`setInsecure()`).
 - `HttpChecker::check()` blocks the main loop during a check; the TLS
   handshake in core 3.1.2 can take up to ~15 s.
-- The final 64×48 bitmaps from `maket.vc`/`maket_host-error.vc` are not
-  approved yet; the current icons are temporary.
+- The final 64×48 bitmaps from the local design sources
+  `bitmaps/status-ok.vc` and `bitmaps/status-alarm.vc` are not approved yet;
+  the current icons are temporary.
 - The buzzer is not installed, so audible and transistor tests are still
   pending.
-- Only the README is translated to English; `plan.md` and `AGENTS.md` are in
-  Russian.
+- Agent-only files `AGENTS.md` and `plan.md` are kept locally and are not part
+  of the repository.
 
 ## License
 

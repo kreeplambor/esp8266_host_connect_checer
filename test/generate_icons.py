@@ -1,7 +1,15 @@
-import re
+"""Generate placeholder 64x48 status icons into ``bitmaps/*.h``.
+
+The generated headers are included by ``src/display_manager.cpp``. Design
+mockups in ``bitmaps/*.vc`` and ``bitmaps/*.txt`` are local-only and are not
+touched by this script.
+"""
+
 from pathlib import Path
 
 W, H = 64, 48
+ROOT = Path(__file__).resolve().parent.parent
+BITMAPS = ROOT / "bitmaps"
 
 
 def blank():
@@ -54,6 +62,18 @@ def format_array(name, data):
     return "\n".join(lines)
 
 
+def write_header(path, name, data, comment):
+    path.write_text(
+        "#pragma once\n\n"
+        "#include <Arduino.h>\n\n"
+        f"// {comment}\n"
+        f"{format_array(name, data)}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    print(f"Updated {path}")
+
+
 status = blank()
 # V shape placeholder scaled to 64x48: right arm top-right -> bottom-center,
 # left arm mid-left -> bottom-center.
@@ -67,23 +87,19 @@ draw_line(alarm, 8, 7, 56, 47, 3)
 draw_line(alarm, 56, 7, 8, 47, 3)
 alarm_data = to_vertical_bytes(alarm)
 
-path = Path(__file__).resolve().parent.parent / "src" / "display_manager.cpp"
-text = path.read_text(encoding="utf-8")
-
-text = re.sub(
-    r"const uint8_t statusIcon64x\d+\[\] PROGMEM = \{.*?\};",
-    lambda _: format_array("statusIcon64x48", status_data),
-    text,
-    flags=re.S,
+BITMAPS.mkdir(exist_ok=True)
+write_header(
+    BITMAPS / "status-ok.h",
+    "statusIcon64x48",
+    status_data,
+    "«Галочка»: хост доступен, аварии нет.",
 )
-text = re.sub(
-    r"const uint8_t alarmIcon64x\d+\[\] PROGMEM = \{.*?\};",
-    lambda _: format_array("alarmIcon64x48", alarm_data),
-    text,
-    flags=re.S,
+write_header(
+    BITMAPS / "status-alarm.h",
+    "alarmIcon64x48",
+    alarm_data,
+    "«Крестик»: сервис недоступен, активная авария.",
 )
-path.write_text(text, encoding="utf-8")
 
-print(f"Updated {path}")
 print(f"statusIcon64x48: {len(status_data)} bytes")
 print(f"alarmIcon64x48: {len(alarm_data)} bytes")
