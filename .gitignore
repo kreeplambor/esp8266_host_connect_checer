@@ -6,7 +6,9 @@
 !.vscode/extensions.json
 
 # Local configuration with real Wi-Fi credentials.
-# The blank template is committed once; local edits must never be committed.
+# The blank template is committed once. Git ignores .gitignore for an already
+# tracked file, so after cloning also run:
+#   git update-index --skip-worktree include/config.h
 include/config.h
 
 # Python
