@@ -1247,7 +1247,7 @@ BearSSL в ESP8266 Arduino синхронный: DNS, TCP и TLS-хендшей�
 - [x] CI-сборка production и `stage6_test` (`.github/workflows/build.yml`).
 - [x] README, README-EN и `test/README.md` обновлены.
 - [x] Первый локальный коммит с шаблоном `config.h` выполнен.
-- [ ] Публикация (push) — после повторной проверки истории на секреты.
+- [x] Публикация в ветку `test` выполнена после проверки истории на секреты.
 
 ---
 
