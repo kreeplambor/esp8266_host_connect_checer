@@ -30,4 +30,3 @@
 - После сетевой ошибки состояние больше не остаётся в `Checking`.
 - Wi-Fi переподключается после длительного обрыва без зависания SDK.
 
-[Unreleased]: https://github.com/kreeplambor/esp8266_host_connect_checer/compare/v0.1.0...HEAD
