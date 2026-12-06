@@ -1,0 +1,35 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-${{ hashFiles('**/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install platformio==6.2.0
+
+      - name: Check Python test scripts
+        run: python -m py_compile test/stage6_test/*.py test/stage6_test/server/*.py
+
+      - name: Build production
+        run: pio run
+
+      - name: Build Stage 6 test firmware
+        run: pio run -d test/stage6_test -e stage6_test

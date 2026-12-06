@@ -1,0 +1,24 @@
+#pragma once
+
+#include <Arduino.h>
+
+struct DisplayStatus {
+    bool alarmActive;           // "Авария" или "Без аварий"
+    bool httpWarning;           // первый 4xx/5xx: инверсия времени, без звука
+    uint64_t statusDurationMs;  // длительность текущего статуса
+    bool clockValid;            // NTP-время доступно
+    char clock[6];              // "HH:MM" или "--:--"
+    bool wifiConnected;         // false: верхняя строка "Ошибка" + "XXXX"
+    int8_t rssi;                // dBm; используется при wifiConnected
+};
+
+namespace DisplayManager {
+    bool init();
+    bool isAvailable();
+    void showBoot();
+    void showWifiConnecting(const char* ssid, uint8_t attempt);
+    void showChecking();
+    void showStatus(const DisplayStatus& status);
+    void clear();
+    void setPower(bool on);
+}

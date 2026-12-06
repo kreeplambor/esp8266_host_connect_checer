@@ -1,0 +1,23 @@
+# PlatformIO build output (also nested test projects)
+.pio/
+
+# VS Code: keep only the shared extension recommendations
+.vscode/*
+!.vscode/extensions.json
+
+# Local configuration with real Wi-Fi credentials.
+# The blank template is committed once; local edits must never be committed.
+include/config.h
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local TLS material for the Stage 6 test server (generated on demand)
+test/stage6_test/server/key.pem
+test/stage6_test/server/cert.pem
+
+# OS
+Thumbs.db
+.DS_Store
