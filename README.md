@@ -188,7 +188,6 @@ pio run -t upload --upload-port COM3
 ├── README.md               # этот файл
 ├── README-EN.md            # английская версия
 ├── CHANGELOG.md            # история изменений
-├── SECURITY.md             # политика безопасности
 ├── LICENSE                 # MIT
 ├── include/
 │   ├── config.h            # все настройки (шаблон с заглушками)

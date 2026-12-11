@@ -191,7 +191,6 @@ pio run -t upload --upload-port COM3
 ├── README.md               # Russian version
 ├── README-EN.md            # this file
 ├── CHANGELOG.md            # change history
-├── SECURITY.md             # security policy
 ├── LICENSE                 # MIT
 ├── include/
 │   ├── config.h            # all settings (template with placeholders)
