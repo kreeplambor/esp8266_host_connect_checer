@@ -83,6 +83,18 @@ kept locally in `plan.md`; agent-only files are not part of the repository.
 This branch has no audible alarm: the buzzer code was removed from the main
 branch and is preserved on the `add_buzzer_function` branch.
 
+## Branches
+
+- **`test`** — the main (default) branch of the repository. It holds the
+  current firmware: Wi-Fi → NTP → HTTPS check → OLED → EEPROM, with no
+  buzzer code. Main development happens here.
+- **`add_buzzer_function`** — a separate branch for a future audible-alarm
+  release. All buzzer code (the `buzzer_manager` module, `test/buzzer_test`,
+  the `BUZZER_*` settings) is preserved there and not merged into the main
+  branch; on that branch the buzzer is disabled by default via
+  `BUZZER_ENABLED 0`. It is planned to port the code back when the audible
+  alarm is implemented.
+
 ## Dependencies and versions
 
 - [PlatformIO](https://platformio.org/) for building and flashing.
