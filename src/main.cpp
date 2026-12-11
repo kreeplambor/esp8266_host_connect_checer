@@ -5,7 +5,6 @@
 #include <ESP8266WiFi.h>
 #endif
 
-#include "buzzer_manager.h"
 #include "config.h"
 #include "display_manager.h"
 #include "http_checker.h"
@@ -26,7 +25,6 @@ enum class AppState : uint8_t {
     WifiConnecting,
     WifiError,
     Checking,
-    Alert,
     Idle
 };
 
@@ -42,8 +40,6 @@ bool alarmActive = false;
 bool httpWarning = false;
 uint8_t httpFailureStreak = 0;
 uint8_t transportFailureStreak = 0;
-uint32_t lastAlertAtMs = 0;
-uint32_t lastWifiErrorSoundAtMs = 0;
 
 CheckResult lastResult = {};
 char lastCheckClock[9] = "--:--:--";
@@ -59,7 +55,6 @@ const char* stateToString(AppState value) {
         case AppState::WifiConnecting: return "WifiConnecting";
         case AppState::WifiError: return "WifiError";
         case AppState::Checking: return "Checking";
-        case AppState::Alert: return "Alert";
         case AppState::Idle: return "Idle";
         default: return "Unknown";
     }
@@ -126,28 +121,6 @@ void refreshStatus(uint32_t now, bool force) {
             static_cast<unsigned long>(status.statusDurationMs));
 }
 
-void maybeWifiErrorSound(uint32_t now) {
-    if (lastWifiErrorSoundAtMs == 0
-        || static_cast<uint32_t>(now - lastWifiErrorSoundAtMs) >= BUZZER_WIFI_COOLDOWN_MS) {
-        lastWifiErrorSoundAtMs = now;
-        BuzzerManager::triggerWifiError();
-        APP_LOG("[BUZ] wifi error pattern at %lu\n", static_cast<unsigned long>(now));
-    }
-}
-
-void maybeRepeatAlert(uint32_t now) {
-    if (!alarmActive) {
-        return;
-    }
-    if (lastAlertAtMs == 0
-        || static_cast<uint32_t>(now - lastAlertAtMs) >= BUZZER_ALERT_COOLDOWN_MS) {
-        lastAlertAtMs = now;
-        BuzzerManager::triggerAlert(BUZZER_REPEATS);
-        setState(AppState::Alert, now);
-        APP_LOG("[BUZ] alert repeat at %lu\n", static_cast<unsigned long>(now));
-    }
-}
-
 uint32_t statusEpochNow() {
     if (!TimeManager::isSynced()) {
         return 0;
@@ -206,14 +179,12 @@ void raiseAlarm(uint32_t now) {
         statusDurationMs = 0;
         statusSinceEpoch = statusEpochNow();
         lastDurationTickMs = now;
-        lastAlertAtMs = now;
-        BuzzerManager::triggerAlert(BUZZER_REPEATS);
-        setState(AppState::Alert, now);
         StateStore::markDirty();
         APP_LOG("[ALARM] raised at %lu\n", static_cast<unsigned long>(now));
-    } else {
-        maybeRepeatAlert(now);
     }
+    // Никогда не оставаться в Checking после аварии (в т.ч. повторной):
+    // иначе handleState() перестанет запускать проверки до перезагрузки.
+    setState(AppState::Idle, now);
 }
 
 void clearAlarm(uint32_t now) {
@@ -222,15 +193,12 @@ void clearAlarm(uint32_t now) {
     statusDurationMs = 0;
     statusSinceEpoch = statusEpochNow();
     lastDurationTickMs = now;
-    lastAlertAtMs = 0;
-    BuzzerManager::stop();
     setState(AppState::Idle, now);
     StateStore::markDirty();
     APP_LOG("[ALARM] cleared at %lu\n", static_cast<unsigned long>(now));
 }
 
 void enterWifiConnecting(uint32_t now) {
-    BuzzerManager::stop();
     httpWarning = false;
     httpFailureStreak = 0;
     transportFailureStreak = 0;
@@ -245,11 +213,9 @@ void enterWifiConnecting(uint32_t now) {
 }
 
 void enterWifiError(uint32_t now) {
-    BuzzerManager::stop();
     httpWarning = false;
     httpFailureStreak = 0;
     transportFailureStreak = 0;
-    maybeWifiErrorSound(now);
     setState(AppState::WifiError, now);
     refreshStatus(now, true);
 }
@@ -298,13 +264,6 @@ void applyResult(const CheckResult& result, uint32_t now) {
             WifiManager::requestReconnect();
         }
         raiseAlarm(now);
-        // raiseAlarm() only restarts the sound when the cooldown allows it and
-        // leaves the state untouched for an already active alarm. Never stay
-        // in Checking: otherwise handleState() would stop scheduling checks
-        // and Wi-Fi recovery until reboot.
-        if (state == AppState::Checking) {
-            setState(AppState::Idle, now);
-        }
     } else if (result.healthy) {
         httpFailureStreak = 0;
         transportFailureStreak = 0;
@@ -312,7 +271,6 @@ void applyResult(const CheckResult& result, uint32_t now) {
         if (alarmActive) {
             clearAlarm(now);
         } else {
-            BuzzerManager::stop();
             setState(AppState::Idle, now);
         }
         Serial.printf("[OK] HTTP %d restored, streak=0\n", result.httpCode);
@@ -325,10 +283,7 @@ void applyResult(const CheckResult& result, uint32_t now) {
         if (alarmActive) {
             Serial.printf("[ALARM] HTTP %d while active, streak=%u (no clear)\n",
                           result.httpCode, static_cast<unsigned>(httpFailureStreak));
-            maybeRepeatAlert(now);
-            if (state != AppState::Alert) {
-                setState(AppState::Idle, now);
-            }
+            setState(AppState::Idle, now);
         } else if (httpFailureStreak >= HTTP_FAILURE_THRESHOLD) {
             httpWarning = false;
             Serial.printf("[ALARM] HTTP %d (%u/%u) -> alert\n",
@@ -338,7 +293,7 @@ void applyResult(const CheckResult& result, uint32_t now) {
             raiseAlarm(now);
         } else {
             httpWarning = true;
-            Serial.printf("[WARN] HTTP %d (%u/%u), no sound\n",
+            Serial.printf("[WARN] HTTP %d (%u/%u)\n",
                           result.httpCode,
                           static_cast<unsigned>(httpFailureStreak),
                           static_cast<unsigned>(HTTP_FAILURE_THRESHOLD));
@@ -421,7 +376,6 @@ void handleState(uint32_t now) {
 
         case AppState::WifiError:
             if (WifiManager::isConnected()) {
-                BuzzerManager::stop();
                 beginCheck(now);
             } else {
                 refreshStatus(now, false);
@@ -435,13 +389,6 @@ void handleState(uint32_t now) {
                 beginCheck(now);
             } else {
                 refreshStatus(now, false);
-            }
-            break;
-
-        case AppState::Alert:
-            refreshStatus(now, false);
-            if (!BuzzerManager::isActive()) {
-                setState(AppState::Idle, now);
             }
             break;
 
@@ -510,7 +457,6 @@ void setup() {
                   ESP.getFreeHeap(),
                   ESP.getMaxFreeBlockSize());
 
-    BuzzerManager::init();
     const bool displayOk = DisplayManager::init();
     TimeManager::init();
     WifiManager::init();
@@ -572,6 +518,5 @@ void loop() {
     updateDurationClock();
     handleState(now);
     StateStore::update(now, alarmActive, statusSinceEpoch, statusDurationMs);
-    BuzzerManager::update();
     yield();
 }

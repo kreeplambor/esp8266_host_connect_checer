@@ -19,14 +19,12 @@ The device:
   («Без аварий»/«Авария» — no alarms/alarm) and its duration on the display;
 - keeps the status and its duration in EEPROM, so the counter continues after a
   reboot or power loss instead of starting from zero;
-- sounds an alarm on a confirmed failure: a network error or two consecutive
-  4xx/5xx responses;
 - prints diagnostics to Serial: reset reason, Wi-Fi state, NTP, HTTP code,
   response time and free heap.
 
-A single 4xx/5xx response is only a warning and does not sound the alarm. An
-active alarm is cleared only by a successful 2xx/3xx response. Losing Wi-Fi does
-not clear an active alarm.
+A single 4xx/5xx response is only a warning (no alarm). An active alarm is
+cleared only by a successful 2xx/3xx response. Losing Wi-Fi does not clear an
+active alarm.
 
 TLS certificates are not validated (`setInsecure()`): the firmware reports host
 availability, not connection security.
@@ -79,9 +77,11 @@ git update-index --no-skip-worktree include/config.h
 
 Stages 0–6 are implemented and verified on hardware. Stage 7 (reliability and
 acceptance) is not closed yet: the 24-hour run, 100+ reconnect/check cycles,
-real power loss, audible buzzer tests, and final bitmaps remain open. Details
-and the checklist are kept locally in `plan.md`; agent-only files are not part
-of the repository.
+real power loss, and final bitmaps remain open. Details and the checklist are
+kept locally in `plan.md`; agent-only files are not part of the repository.
+
+This branch has no audible alarm: the buzzer code was removed from the main
+branch and is preserved on the `add_buzzer_function` branch.
 
 ## Dependencies and versions
 
@@ -105,18 +105,11 @@ deliberately and re-test on hardware.
 - Supply and logic level: **3.3 V**.
 - Display: **SSD1306 128×64**, I2C, address `0x3C`.
 - Display wiring: SDA — D5 (GPIO14), SCL — D6 (GPIO12).
-- Buzzer: D1 (GPIO5), passive. The buzzer is not installed in the current
-  build, so audible and transistor tests are still pending.
-
-Do not use the boot-strap pins D3/GPIO0, D4/GPIO2 or D8/GPIO15 for the buzzer.
 
 ## Required components
 
 - HW-364A / NodeMCU v3 board (ESP8266).
 - SSD1306 128×64 I2C OLED display.
-- Passive buzzer (optional; needed for audible alerts).
-- For a buzzer drawing more than ~12 mA: an NPN transistor or MOSFET, a
-  base/gate resistor, and a flyback diode for an inductive load.
 - Jumper wires, breadboard, USB cable.
 - A 2.4 GHz Wi-Fi network with internet access (DNS, NTP and HTTPS).
 - A computer with USB and PlatformIO.
@@ -134,7 +127,6 @@ All settings live in `include/config.h`. The main ones:
 | `STATE_STORE_START_ALARM` | Status when a new record is created: 0 — normal, 1 — alarm |
 | `STATE_STORE_START_*` | Start date/time (UTC) when EEPROM has no valid record |
 | `PIN_I2C_SDA`, `PIN_I2C_SCL` | OLED I2C pins |
-| `PIN_BUZZER` | Buzzer pin |
 
 ## Status persistence
 
@@ -195,7 +187,6 @@ pio run -t upload --upload-port COM3
 │   ├── wifi_manager.h
 │   ├── http_checker.h
 │   ├── time_manager.h
-│   ├── buzzer_manager.h
 │   └── state_store.h
 ├── src/
 │   ├── main.cpp            # application state machine
@@ -203,7 +194,6 @@ pio run -t upload --upload-port COM3
 │   ├── wifi_manager.cpp
 │   ├── http_checker.cpp
 │   ├── time_manager.cpp
-│   ├── buzzer_manager.cpp
 │   └── state_store.cpp
 ├── test/                   # test PlatformIO projects and scenarios
 │   ├── README.md
@@ -228,8 +218,6 @@ pio run -t upload --upload-port COM3
 - The final 64×48 bitmaps from the local design sources
   `bitmaps/status-ok.vc` and `bitmaps/status-alarm.vc` are not approved yet;
   the current icons are temporary.
-- The buzzer is not installed, so audible and transistor tests are still
-  pending.
 - Agent-only files `AGENTS.md` and `plan.md` are kept locally and are not part
   of the repository.
 

@@ -63,22 +63,6 @@
 #define OLED_CONTRAST_VALUE 127
 #define BOOT_SPLASH_MS 1000
 #define STATUS_REFRESH_MS 60000
-#define PIN_BUZZER 5
-
-// ============================================================================
-// Buzzer
-// ============================================================================
-#define BUZZER_FREQUENCY_HZ 2700
-#define BUZZER_ON_MS 120
-#define BUZZER_OFF_MS 120
-#define BUZZER_REPEATS 3
-#define BUZZER_MAX_REPEATS 5
-#define BUZZER_ALERT_COOLDOWN_MS 300000
-#define BUZZER_WIFI_FREQUENCY_HZ 1800
-#define BUZZER_WIFI_ON_MS 80
-#define BUZZER_WIFI_OFF_MS 160
-#define BUZZER_WIFI_REPEATS 2
-#define BUZZER_WIFI_COOLDOWN_MS 60000
 
 // ============================================================================
 // State persistence in EEPROM
