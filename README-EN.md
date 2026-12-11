@@ -19,8 +19,10 @@ The device:
   («Без аварий»/«Авария» — no alarms/alarm) and its duration on the display;
 - keeps the status and its duration in EEPROM, so the counter continues after a
   reboot or power loss instead of starting from zero;
-- sounds an alarm on a confirmed failure: a network error or two consecutive
-  4xx/5xx responses;
+- audible alarms on a confirmed failure (a network error or two consecutive
+  4xx/5xx responses) are a future-release idea: the buzzer code is kept, but
+  disabled in the current build (`BUZZER_ENABLED 0` in `include/config.h`),
+  and the pin is not initialized at boot;
 - prints diagnostics to Serial: reset reason, Wi-Fi state, NTP, HTTP code,
   response time and free heap.
 
@@ -77,11 +79,13 @@ git update-index --no-skip-worktree include/config.h
 
 ## Status
 
-Stages 0–6 are implemented and verified on hardware. Stage 7 (reliability and
-acceptance) is not closed yet: the 24-hour run, 100+ reconnect/check cycles,
-real power loss, audible buzzer tests, and final bitmaps remain open. Details
-and the checklist are kept locally in `plan.md`; agent-only files are not part
-of the repository.
+Stages 0–6 are implemented and verified on hardware. Only hardware
+acceptance remains: approve the final 64×48 bitmaps and verify them on the
+OLED; run 24 hours (heap/reset/WDT), 100+ reconnect/check cycles, and status
+persistence across a real power loss. The buzzer is a future-release idea:
+it is disabled in the current build (`BUZZER_ENABLED 0`), and installing or
+testing it is out of scope for now. Details and the checklist are kept
+locally in `plan.md`; agent-only files are not part of the repository.
 
 ## Dependencies and versions
 
@@ -105,8 +109,9 @@ deliberately and re-test on hardware.
 - Supply and logic level: **3.3 V**.
 - Display: **SSD1306 128×64**, I2C, address `0x3C`.
 - Display wiring: SDA — D5 (GPIO14), SCL — D6 (GPIO12).
-- Buzzer: D1 (GPIO5), passive. The buzzer is not installed in the current
-  build, so audible and transistor tests are still pending.
+- Buzzer: D1 (GPIO5), passive — a future release. In the current build the
+  buzzer is not installed and disabled (`BUZZER_ENABLED 0`): the module code
+  is kept, but the pin is not initialized at boot and there is no sound.
 
 Do not use the boot-strap pins D3/GPIO0, D4/GPIO2 or D8/GPIO15 for the buzzer.
 
@@ -114,9 +119,10 @@ Do not use the boot-strap pins D3/GPIO0, D4/GPIO2 or D8/GPIO15 for the buzzer.
 
 - HW-364A / NodeMCU v3 board (ESP8266).
 - SSD1306 128×64 I2C OLED display.
-- Passive buzzer (optional; needed for audible alerts).
-- For a buzzer drawing more than ~12 mA: an NPN transistor or MOSFET, a
-  base/gate resistor, and a flyback diode for an inductive load.
+- Passive buzzer and transistor switch — only for the future audible release
+  (`BUZZER_ENABLED 1`); not needed for the current build. For a buzzer
+  drawing more than ~12 mA: an NPN transistor or MOSFET, a base/gate
+  resistor, and a flyback diode for an inductive load.
 - Jumper wires, breadboard, USB cable.
 - A 2.4 GHz Wi-Fi network with internet access (DNS, NTP and HTTPS).
 - A computer with USB and PlatformIO.
@@ -135,6 +141,7 @@ All settings live in `include/config.h`. The main ones:
 | `STATE_STORE_START_*` | Start date/time (UTC) when EEPROM has no valid record |
 | `PIN_I2C_SDA`, `PIN_I2C_SCL` | OLED I2C pins |
 | `PIN_BUZZER` | Buzzer pin |
+| `BUZZER_ENABLED` | Future release: `0` (default) — buzzer disabled, pin not initialized; `1` — enable sound |
 
 ## Status persistence
 
@@ -228,8 +235,9 @@ pio run -t upload --upload-port COM3
 - The final 64×48 bitmaps from the local design sources
   `bitmaps/status-ok.vc` and `bitmaps/status-alarm.vc` are not approved yet;
   the current icons are temporary.
-- The buzzer is not installed, so audible and transistor tests are still
-  pending.
+- The buzzer is a future release: disabled in the current build
+  (`BUZZER_ENABLED 0`), the code is kept but not initialized at boot;
+  installation and audible/transistor tests are out of scope for now.
 - Agent-only files `AGENTS.md` and `plan.md` are kept locally and are not part
   of the repository.
 

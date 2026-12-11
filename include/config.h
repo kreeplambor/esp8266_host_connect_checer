@@ -66,8 +66,12 @@
 #define PIN_BUZZER 5
 
 // ============================================================================
-// Buzzer
+// Buzzer — будущий релиз: код сохранён, но отключён (пин не инициализируется).
+// Включение: BUZZER_ENABLED 1 здесь или build flag -D BUZZER_ENABLED=1.
 // ============================================================================
+#ifndef BUZZER_ENABLED
+#define BUZZER_ENABLED 0
+#endif
 #define BUZZER_FREQUENCY_HZ 2700
 #define BUZZER_ON_MS 120
 #define BUZZER_OFF_MS 120

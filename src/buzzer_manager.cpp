@@ -51,6 +51,10 @@ void startPattern(Pattern newPattern, uint16_t frequency, uint16_t onTime, uint1
 namespace BuzzerManager {
 
 bool init() {
+#if !BUZZER_ENABLED
+    // Будущий релиз: пин буззера при прошивке не инициализируется.
+    return false;
+#endif
     pinMode(PIN_BUZZER, OUTPUT);
     noTone(PIN_BUZZER);
     digitalWrite(PIN_BUZZER, LOW);
@@ -63,6 +67,10 @@ bool init() {
 }
 
 void triggerAlert(uint8_t repeatCount) {
+#if !BUZZER_ENABLED
+    (void)repeatCount;
+    return;
+#endif
     if (repeatCount > BUZZER_MAX_REPEATS) {
         repeatCount = BUZZER_MAX_REPEATS;
     }
@@ -86,6 +94,9 @@ void triggerAlert(uint8_t repeatCount) {
 }
 
 void triggerWifiError() {
+#if !BUZZER_ENABLED
+    return;
+#endif
     if (pattern == Pattern::WifiError) {
         return;
     }
@@ -107,6 +118,9 @@ void triggerWifiError() {
 }
 
 void stop() {
+#if !BUZZER_ENABLED
+    return;
+#endif
     noTone(PIN_BUZZER);
     digitalWrite(PIN_BUZZER, LOW);
 
@@ -123,6 +137,9 @@ void stop() {
 }
 
 void update() {
+#if !BUZZER_ENABLED
+    return;
+#endif
     if (pattern == Pattern::None || phase == BuzzerPhase::Idle) {
         return;
     }
@@ -160,6 +177,9 @@ void update() {
 }
 
 bool isActive() {
+#if !BUZZER_ENABLED
+    return false;
+#endif
     return pattern != Pattern::None;
 }
 

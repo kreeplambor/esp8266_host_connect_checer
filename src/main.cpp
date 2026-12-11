@@ -510,7 +510,9 @@ void setup() {
                   ESP.getFreeHeap(),
                   ESP.getMaxFreeBlockSize());
 
+#if BUZZER_ENABLED
     BuzzerManager::init();
+#endif
     const bool displayOk = DisplayManager::init();
     TimeManager::init();
     WifiManager::init();
