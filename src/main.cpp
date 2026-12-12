@@ -77,6 +77,18 @@ int8_t rssiLevel(int8_t rssi) {
     return 0;
 }
 
+DisplayStatus currentDisplayStatus() {
+    DisplayStatus status = {};
+    status.alarmActive = alarmActive;
+    status.httpWarning = httpWarning;
+    status.statusDurationMs = statusDurationMs;
+    status.clockValid = TimeManager::isSynced();
+    TimeManager::formatClockHM(status.clock, sizeof(status.clock));
+    status.wifiConnected = WifiManager::isConnected();
+    status.rssi = WifiManager::info().rssi;
+    return status;
+}
+
 void refreshStatus(uint32_t now, bool force) {
     const bool clockValid = TimeManager::isSynced();
     const uint32_t minute = clockValid ? static_cast<uint32_t>(time(nullptr) / 60) : 0;
@@ -102,14 +114,7 @@ void refreshStatus(uint32_t now, bool force) {
     lastClockMinute = minute;
     lastRssiLevel = level;
 
-    DisplayStatus status = {};
-    status.alarmActive = alarmActive;
-    status.httpWarning = httpWarning;
-    status.statusDurationMs = statusDurationMs;
-    status.clockValid = clockValid;
-    TimeManager::formatClockHM(status.clock, sizeof(status.clock));
-    status.wifiConnected = WifiManager::isConnected();
-    status.rssi = WifiManager::info().rssi;
+    DisplayStatus status = currentDisplayStatus();
     DisplayManager::showStatus(status);
 
     APP_LOG("[UI] alarm=%d warn=%d wifi=%d clock=%s rssi=%d dur=%lu\n",
@@ -304,18 +309,31 @@ void applyResult(const CheckResult& result, uint32_t now) {
     refreshStatus(now, true);
 }
 
+void onCheckProgress(CheckStage stage) {
+    // Подписи рисуются scale 2 (12 px/символ) — не длиннее 10 символов.
+    uint8_t percent = 0;
+    const char* stageText = "подождите";
+    switch (stage) {
+        case CheckStage::Preparing: percent = 10; stageText = "подготовка"; break;
+        case CheckStage::Connecting: percent = 30; stageText = "соединение"; break;
+        case CheckStage::Sending: percent = 70; stageText = "отправка"; break;
+        case CheckStage::Waiting: percent = 85; stageText = "ожидание"; break;
+        case CheckStage::ResponseReceived: percent = 100; stageText = "готово"; break;
+    }
+    DisplayManager::showChecking(percent, stageText, currentDisplayStatus());
+}
+
 void beginCheck(uint32_t now) {
     if (!WifiManager::isConnected()) {
         enterWifiError(now);
         return;
     }
 
-    DisplayManager::showChecking();
     setState(AppState::Checking, now);
     APP_LOG("[CHECK] start at %lu, heap=%u\n",
             static_cast<unsigned long>(now), ESP.getFreeHeap());
 
-    lastResult = HttpChecker::check();
+    lastResult = HttpChecker::check(onCheckProgress);
     const uint32_t doneMs = millis();
     lastCheckAtMs = doneMs;
     TimeManager::formatClock(lastCheckClock, sizeof(lastCheckClock));

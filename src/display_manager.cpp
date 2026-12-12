@@ -219,17 +219,30 @@ void showWifiConnecting(const char* ssid, uint8_t attempt) {
     flush();
 }
 
-void showChecking() {
+void showChecking(uint8_t progressPercent, const char* stageText,
+                  const DisplayStatus& status) {
     if (!available) return;
+    if (progressPercent > 100) progressPercent = 100;
+
     oled.clear();
+    drawTopLine(status);
+
+    // Статус проверки — крупным шрифтом (scale 2, высота 16 px), лежит
+    // на полосе прогресса: глифы y=44..59, строка y=60 пустая (зазор 1 px),
+    // полоса начинается с y=61. Scale 2 вмещает не более 10 символов.
     oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("ПРОВЕРКА");
-    oled.setCursorXY(0, 16);
-    oled.print("HTTPS");
-    oled.setScale(1);
-    oled.setCursorXY(0, 40);
-    oled.print("подождите...");
+    oled.setCursorXY(3, 44);
+    if (stageText) oled.print(stageText);
+
+    // Полоса 3 px у нижнего края без отступов; вторая строка на 1 px
+    // длиннее, третья на 2 px. Скос считается от 125 px, чтобы на 100%
+    // строки заканчивались на x=125/126/127 и ступеньки не срезались краем.
+    if (progressPercent > 0) {
+        const int xEnd = static_cast<int>(progressPercent) * 125 / 100;
+        oled.rect(0, 61, xEnd, 61, OLED_FILL);
+        oled.rect(0, 62, xEnd + 1, 62, OLED_FILL);
+        oled.rect(0, 63, xEnd + 2, 63, OLED_FILL);
+    }
     flush();
 }
 
