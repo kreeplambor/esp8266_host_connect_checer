@@ -44,25 +44,6 @@ void printRightAligned(const char* text, int y, int rightX) {
     oled.print(text);
 }
 
-void printTruncated(const char* text, size_t maxChars, int x, int y) {
-    if (!text) return;
-    char buffer[96];
-    size_t out = 0;
-    size_t chars = 0;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(text);
-    while (*p && chars < maxChars && out + 4 < sizeof(buffer)) {
-        uint8_t c = *p++;
-        buffer[out++] = static_cast<char>(c);
-        if ((c & 0xC0) != 0x80) ++chars;
-        while (*p && (*p & 0xC0) == 0x80 && out + 1 < sizeof(buffer)) {
-            buffer[out++] = static_cast<char>(*p++);
-        }
-    }
-    buffer[out] = '\0';
-    oled.setCursorXY(x, y);
-    oled.print(buffer);
-}
-
 const char* pluralDays(unsigned n) {
     unsigned mod100 = n % 100;
     if (mod100 >= 11 && mod100 <= 14) return "дней";
@@ -152,6 +133,32 @@ void drawTopLine(const DisplayStatus& status) {
     oled.rect(0, 0, 127, 15, OLED_STROKE);
 }
 
+// Заставка вместо стартовых экранов: арт из UI/power-on.txt, 6 строк
+// scale 1 (6x8 px/символ) под верхней полосой 16 px. Самая длинная
+// строка — 20 символов (120 px), центрирование: x = (128-120)/2 = 4.
+void drawSplash() {
+    static const char* const lines[] = {
+        " *       _ _      *",
+        "    *   | | | *",
+        " *   __ | | |",
+        "     \\ \\| | |  *   *",
+        "  *   >   | |__",
+        "     /_/|_|____|  *",
+    };
+    oled.clear();
+    oled.setScale(1);
+    // Верхний блок 16 px: подпись одной строкой scale 1 по центру.
+    // 19 символов = 114 px -> x=(128-114)/2=7; строка 8 px в блоке
+    // 16 px -> y=(16-8)/2=4, сдвиг на 1 px вверх -> y=3.
+    oled.setCursorXY(7, 3);
+    oled.print("host connect checer");
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+        oled.setCursorXY(4, 16 + static_cast<int>(i) * 8);
+        oled.print(lines[i]);
+    }
+    flush();
+}
+
 }  // namespace
 
 namespace DisplayManager {
@@ -187,36 +194,14 @@ bool isAvailable() {
 
 void showBoot() {
     if (!available) return;
-    oled.clear();
-    oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("ПРОВЕРКА");
-    oled.setCursorXY(0, 16);
-    oled.print("ХОСТА");
-    oled.setScale(1);
-    oled.setCursorXY(0, 40);
-    oled.print("HW-364A");
-    oled.setCursorXY(0, 48);
-    oled.print("v");
-    oled.print(FW_VERSION);
-    flush();
+    drawSplash();
 }
 
 void showWifiConnecting(const char* ssid, uint8_t attempt) {
+    (void)ssid;
+    (void)attempt;
     if (!available) return;
-    oled.clear();
-    oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("WI-FI");
-    oled.setScale(1);
-    oled.setCursorXY(0, 20);
-    oled.print("ПОДКЛЮЧЕНИЕ");
-    printTruncated(ssid, 21, 0, 32);
-    char attemptText[24];
-    snprintf(attemptText, sizeof(attemptText), "попытка %u", static_cast<unsigned>(attempt));
-    oled.setCursorXY(0, 44);
-    oled.print(attemptText);
-    flush();
+    drawSplash();
 }
 
 void showChecking(uint8_t progressPercent, const char* stageText,
