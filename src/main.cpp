@@ -538,6 +538,7 @@ void loop() {
     StatusLed::update(now, TimeManager::isSynced());
     updateDurationClock();
     handleState(now);
+    DisplayManager::update(now);
     StateStore::update(now, alarmActive, statusSinceEpoch, statusDurationMs);
     yield();
 }
