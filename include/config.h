@@ -65,6 +65,19 @@
 #define STATUS_REFRESH_MS 60000
 
 // ============================================================================
+// build-in led blinking
+// ============================================================================
+// Встроенный светодиод платы (GPIO2/D4, активный низкий уровень;
+// инверсия учитывается в src/status_led.cpp).
+// STATUS_LED_ENABLED: 1 — мигание включено, 0 — выключено (светодиод гаснет).
+#ifndef STATUS_LED_ENABLED
+#define STATUS_LED_ENABLED 1
+#endif
+#define PIN_STATUS_LED 2
+#define STATUS_LED_PERIOD_MS 1000UL
+#define STATUS_LED_PULSE_MS 10UL
+
+// ============================================================================
 // State persistence in EEPROM
 // ============================================================================
 #define STATE_STORE_ENABLED
