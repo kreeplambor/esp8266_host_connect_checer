@@ -9,6 +9,7 @@
 #include "display_manager.h"
 #include "http_checker.h"
 #include "state_store.h"
+#include "status_led.h"
 #include "time_manager.h"
 #include "wifi_manager.h"
 
@@ -479,6 +480,7 @@ void setup() {
     TimeManager::init();
     WifiManager::init();
     HttpChecker::init();
+    StatusLed::init();
     StateStore::init(configStartEpoch());
 
     DisplayManager::showBoot();
@@ -533,6 +535,7 @@ void loop() {
 
     WifiManager::update();
     TimeManager::update(WifiManager::isConnected());
+    StatusLed::update(now, TimeManager::isSynced());
     updateDurationClock();
     handleState(now);
     StateStore::update(now, alarmActive, statusSinceEpoch, statusDurationMs);
