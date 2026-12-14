@@ -75,10 +75,12 @@ git update-index --no-skip-worktree include/config.h
 
 ## Status
 
-Stages 0–6 are implemented and verified on hardware. Stage 7 (reliability and
-acceptance) is not closed yet: the 24-hour run, 100+ reconnect/check cycles,
-real power loss, and final bitmaps remain open. Details and the checklist are
-kept locally in `plan.md`; agent-only files are not part of the repository.
+Stages 0–6 are implemented and verified on hardware. The final 64×48 check
+mark and cross are approved on hardware, ported to production and verified
+on the OLED. Stage 7 (reliability and acceptance: 24-hour run, 100+
+reconnect/check cycles, real power loss) is deferred and not tracked in
+this branch. Details are kept locally in `plan.md`; agent-only files are
+not part of the repository.
 
 This branch has no audible alarm: the buzzer code was removed from the main
 branch and is preserved on the `add_buzzer_function` branch.
@@ -213,12 +215,10 @@ pio run -t upload --upload-port COM3
 │   └── ...
 ├── .github/workflows/      # CI build
 └── bitmaps/
-    ├── wifi-25.h … wifi-100.h  # 24×8 RSSI bitmaps
-    ├── status-ok.h             # checkmark: host is available
-    └── status-alarm.h          # cross: service is unavailable
+    └── wifi-25.h … wifi-100.h  # 24×8 RSSI bitmaps
 ```
 
-> `AGENTS.md`, `plan.md` and the bitmap design sources `bitmaps/*.vc|*.txt` are
+> `AGENTS.md`, `plan.md` and the whole `UI/` design directory are
 > kept locally and are not part of the repository.
 
 ## Limitations
@@ -226,9 +226,9 @@ pio run -t upload --upload-port COM3
 - TLS certificates are not validated (`setInsecure()`).
 - `HttpChecker::check()` blocks the main loop during a check; the TLS
   handshake in core 3.1.2 can take up to ~15 s.
-- The final 64×48 bitmaps from the local design sources
-  `bitmaps/status-ok.vc` and `bitmaps/status-alarm.vc` are not approved yet;
-  the current icons are temporary.
+- The final 64×48 check mark and cross are drawn in
+  `src/display_manager.cpp` with GyverOLED primitives (variants verified
+  on hardware); there are no bitmaps for them.
 - Agent-only files `AGENTS.md` and `plan.md` are kept locally and are not part
   of the repository.
 

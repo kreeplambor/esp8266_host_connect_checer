@@ -17,7 +17,8 @@ namespace DisplayManager {
     bool isAvailable();
     void showBoot();
     void showWifiConnecting(const char* ssid, uint8_t attempt);
-    void showChecking();
+    void showChecking(uint8_t progressPercent, const char* stageText,
+                      const DisplayStatus& status);
     void showStatus(const DisplayStatus& status);
     void clear();
     void setPower(bool on);

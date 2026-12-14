@@ -15,13 +15,19 @@ namespace {
 
 BearSSL::WiFiClientSecureCtx client;
 
+void notifyStage(CheckProgressCallback callback, CheckStage stage) {
+    if (callback) callback(stage);
+}
+
 void configureClient() {
     client.setInsecure();
     client.setBufferSizes(TLS_RX_BUFFER_SIZE, TLS_TX_BUFFER_SIZE);
     client.setTimeout(HTTP_CONNECT_TIMEOUT_MS);
 }
 
-CheckResult performCheck(const char* host, uint16_t port, const char* path, bool useHead) {
+CheckResult performCheck(const char* host, uint16_t port, const char* path, bool useHead,
+                         CheckProgressCallback callback) {
+    notifyStage(callback, CheckStage::Preparing);
     const uint32_t checkedAtMs = millis();
     CheckResult result = {};
     result.outcome = CheckOutcome::Never;
@@ -71,6 +77,7 @@ CheckResult performCheck(const char* host, uint16_t port, const char* path, bool
              method, host, path, freeHeap);
 
     const uint32_t startMs = millis();
+    notifyStage(callback, CheckStage::Connecting);
     if (!client.connect(host, port)) {
         const uint32_t elapsed = millis() - startMs;
         client.stop();
@@ -84,6 +91,7 @@ CheckResult performCheck(const char* host, uint16_t port, const char* path, bool
         return result;
     }
 
+    notifyStage(callback, CheckStage::Sending);
     if (client.print(request) != static_cast<size_t>(requestLen)) {
         client.stop();
         result.outcome = CheckOutcome::NetworkError;
@@ -94,6 +102,7 @@ CheckResult performCheck(const char* host, uint16_t port, const char* path, bool
         return result;
     }
 
+    notifyStage(callback, CheckStage::Waiting);
     client.setTimeout(HTTP_READ_TIMEOUT_MS);
 
     char line[96] = {};
@@ -104,6 +113,7 @@ CheckResult performCheck(const char* host, uint16_t port, const char* path, bool
     line[length] = '\0';
 
     result.responseTimeMs = millis() - startMs;
+    notifyStage(callback, CheckStage::ResponseReceived);
 
     bool parsed = false;
     int32_t httpCode = 0;
@@ -154,13 +164,14 @@ void init() {
              HTTP_CONNECT_TIMEOUT_MS, HTTP_READ_TIMEOUT_MS);
 }
 
-CheckResult check() {
-    return performCheck(TARGET_HOST, TARGET_PORT, TARGET_PATH, HTTP_USE_HEAD);
+CheckResult check(CheckProgressCallback callback) {
+    return performCheck(TARGET_HOST, TARGET_PORT, TARGET_PATH, HTTP_USE_HEAD, callback);
 }
 
 #ifdef HTTP_TESTING
-CheckResult checkUrl(const char* host, uint16_t port, const char* path, bool useHead) {
-    return performCheck(host, port, path, useHead);
+CheckResult checkUrl(const char* host, uint16_t port, const char* path, bool useHead,
+                     CheckProgressCallback callback) {
+    return performCheck(host, port, path, useHead, callback);
 }
 #endif
 

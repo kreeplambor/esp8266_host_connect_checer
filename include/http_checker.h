@@ -28,14 +28,25 @@ struct CheckResult {
     CheckError error;
 };
 
+enum class CheckStage : uint8_t {
+    Preparing,
+    Connecting,
+    Sending,
+    Waiting,
+    ResponseReceived
+};
+
+using CheckProgressCallback = void (*)(CheckStage stage);
+
 namespace HttpChecker {
 
 void init();
-CheckResult check();
+CheckResult check(CheckProgressCallback callback = nullptr);
 const char* errorToString(CheckError error);
 
 #ifdef HTTP_TESTING
-CheckResult checkUrl(const char* host, uint16_t port, const char* path, bool useHead);
+CheckResult checkUrl(const char* host, uint16_t port, const char* path, bool useHead,
+                     CheckProgressCallback callback = nullptr);
 #endif
 
 }  // namespace HttpChecker

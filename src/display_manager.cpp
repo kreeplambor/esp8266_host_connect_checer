@@ -9,8 +9,6 @@
 #include "../bitmaps/wifi-50.h"
 #include "../bitmaps/wifi-75.h"
 #include "../bitmaps/wifi-100.h"
-#include "../bitmaps/status-ok.h"
-#include "../bitmaps/status-alarm.h"
 
 namespace {
 
@@ -42,25 +40,6 @@ void printRightAligned(const char* text, int y, int rightX) {
     int width = static_cast<int>(utf8Length(text)) * 6;
     oled.setCursorXY(rightX - width, y);
     oled.print(text);
-}
-
-void printTruncated(const char* text, size_t maxChars, int x, int y) {
-    if (!text) return;
-    char buffer[96];
-    size_t out = 0;
-    size_t chars = 0;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(text);
-    while (*p && chars < maxChars && out + 4 < sizeof(buffer)) {
-        uint8_t c = *p++;
-        buffer[out++] = static_cast<char>(c);
-        if ((c & 0xC0) != 0x80) ++chars;
-        while (*p && (*p & 0xC0) == 0x80 && out + 1 < sizeof(buffer)) {
-            buffer[out++] = static_cast<char>(*p++);
-        }
-    }
-    buffer[out] = '\0';
-    oled.setCursorXY(x, y);
-    oled.print(buffer);
 }
 
 const char* pluralDays(unsigned n) {
@@ -152,6 +131,76 @@ void drawTopLine(const DisplayStatus& status) {
     oled.rect(0, 0, 127, 15, OLED_STROKE);
 }
 
+// Заставка вместо стартовых экранов: арт из UI/power-on.txt, 6 строк
+// scale 1 (6x8 px/символ) под верхней полосой 16 px. Самая длинная
+// строка — 20 символов (120 px), центрирование: x = (128-120)/2 = 4.
+void drawSplash() {
+    static const char* const lines[] = {
+        " *       _ _      *",
+        "    *   | | | *",
+        " *   __ | | |",
+        "     \\ \\| | |  *   *",
+        "  *   >   | |__",
+        "     /_/|_|____|  *",
+    };
+    oled.clear();
+    oled.setScale(1);
+    // Верхний блок 16 px: подпись одной строкой scale 1 по центру.
+    // 19 символов = 114 px -> x=(128-114)/2=7; строка 8 px в блоке
+    // 16 px -> y=(16-8)/2=4, сдвиг на 1 px вверх -> y=3.
+    oled.setCursorXY(7, 3);
+    oled.print("host connect checer");
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+        oled.setCursorXY(4, 16 + static_cast<int>(i) * 8);
+        oled.print(lines[i]);
+    }
+    flush();
+}
+
+// Финальная галочка для экрана «без аварий» (вариант A из
+// test/check_preview, выбран по железу): поле 64x48 с началом (0,16),
+// внутренний угол в вершине ~71 градус, вершина у нижнего края поля.
+// Рисуется примитивами GyverOLED: line() даёт 1 px, поэтому толщина
+// набирается сдвигом линий на -1/0/+1 px по вертикали; стык в вершине
+// и концы закрываются залитыми окружностями радиуса 1.
+void drawStatusOkCheck() {
+    static const int kLeftX = 11, kLeftY = 24;
+    static const int kVertexX = 22, kVertexY = 43;
+    static const int kRightX = 52, kRightY = 8;
+    static const int kOriginY = 16;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        oled.line(kLeftX, kOriginY + kLeftY + dy,
+                  kVertexX, kOriginY + kVertexY + dy);
+        oled.line(kVertexX, kOriginY + kVertexY + dy,
+                  kRightX, kOriginY + kRightY + dy);
+    }
+    oled.circle(kVertexX, kOriginY + kVertexY, 1, OLED_FILL);
+    oled.circle(kLeftX, kOriginY + kLeftY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kRightY, 1, OLED_FILL);
+}
+
+// Финальный крестик для экрана аварии (вариант B из test/cross_preview,
+// выбран по железу): поле 64x48 с началом (0,16), ширина 28 px
+// (x=18..46), высота y=7..41. Рисуется так же, как галочка: пучок из
+// 3 линий на диагональ + залитые окружности радиуса 1 на концах.
+void drawStatusAlarmCross() {
+    static const int kLeftX = 18, kRightX = 46;
+    static const int kTopY = 7, kBottomY = 41;
+    static const int kOriginY = 16;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        oled.line(kLeftX, kOriginY + kTopY + dy,
+                  kRightX, kOriginY + kBottomY + dy);
+        oled.line(kRightX, kOriginY + kTopY + dy,
+                  kLeftX, kOriginY + kBottomY + dy);
+    }
+    oled.circle(kLeftX, kOriginY + kTopY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kTopY, 1, OLED_FILL);
+    oled.circle(kLeftX, kOriginY + kBottomY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kBottomY, 1, OLED_FILL);
+}
+
 }  // namespace
 
 namespace DisplayManager {
@@ -187,49 +236,40 @@ bool isAvailable() {
 
 void showBoot() {
     if (!available) return;
-    oled.clear();
-    oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("ПРОВЕРКА");
-    oled.setCursorXY(0, 16);
-    oled.print("ХОСТА");
-    oled.setScale(1);
-    oled.setCursorXY(0, 40);
-    oled.print("HW-364A");
-    oled.setCursorXY(0, 48);
-    oled.print("v");
-    oled.print(FW_VERSION);
-    flush();
+    drawSplash();
 }
 
 void showWifiConnecting(const char* ssid, uint8_t attempt) {
+    (void)ssid;
+    (void)attempt;
     if (!available) return;
-    oled.clear();
-    oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("WI-FI");
-    oled.setScale(1);
-    oled.setCursorXY(0, 20);
-    oled.print("ПОДКЛЮЧЕНИЕ");
-    printTruncated(ssid, 21, 0, 32);
-    char attemptText[24];
-    snprintf(attemptText, sizeof(attemptText), "попытка %u", static_cast<unsigned>(attempt));
-    oled.setCursorXY(0, 44);
-    oled.print(attemptText);
-    flush();
+    drawSplash();
 }
 
-void showChecking() {
+void showChecking(uint8_t progressPercent, const char* stageText,
+                  const DisplayStatus& status) {
     if (!available) return;
+    if (progressPercent > 100) progressPercent = 100;
+
     oled.clear();
+    drawTopLine(status);
+
+    // Статус проверки — крупным шрифтом (scale 2, высота 16 px), лежит
+    // на полосе прогресса: глифы y=44..59, строка y=60 пустая (зазор 1 px),
+    // полоса начинается с y=61. Scale 2 вмещает не более 10 символов.
     oled.setScale(2);
-    oled.setCursorXY(0, 0);
-    oled.print("ПРОВЕРКА");
-    oled.setCursorXY(0, 16);
-    oled.print("HTTPS");
-    oled.setScale(1);
-    oled.setCursorXY(0, 40);
-    oled.print("подождите...");
+    oled.setCursorXY(3, 44);
+    if (stageText) oled.print(stageText);
+
+    // Полоса 3 px у нижнего края без отступов; вторая строка на 1 px
+    // длиннее, третья на 2 px. Скос считается от 125 px, чтобы на 100%
+    // строки заканчивались на x=125/126/127 и ступеньки не срезались краем.
+    if (progressPercent > 0) {
+        const int xEnd = static_cast<int>(progressPercent) * 125 / 100;
+        oled.rect(0, 61, xEnd, 61, OLED_FILL);
+        oled.rect(0, 62, xEnd + 1, 62, OLED_FILL);
+        oled.rect(0, 63, xEnd + 2, 63, OLED_FILL);
+    }
     flush();
 }
 
@@ -239,8 +279,11 @@ void showStatus(const DisplayStatus& status) {
     oled.clear();
     drawTopLine(status);
 
-    const uint8_t* icon = status.alarmActive ? alarmIcon64x48 : statusIcon64x48;
-    oled.drawBitmap(0, 16, icon, 64, 48, BITMAP_NORMAL, BUF_ADD);
+    if (status.alarmActive) {
+        drawStatusAlarmCross();
+    } else {
+        drawStatusOkCheck();
+    }
 
     oled.setScale(1);
     const char* statusText = status.alarmActive ? "Авария" : "Без аварий";
