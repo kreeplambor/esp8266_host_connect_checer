@@ -22,7 +22,7 @@ The device:
   (y=16..63) — the status icon, status text and duration (during a
   check — the stage and progress); a background animation runs in
   the lower block (`ANIMATION_ON`/`ANIMATION_TYPE` in `config.h`,
-  currently snowfall);
+  currently a glitch effect);
 - keeps the status and its duration in EEPROM, so the counter continues after a
   reboot or power loss instead of starting from zero;
 - prints diagnostics to Serial: reset reason, Wi-Fi state, NTP, HTTP code,

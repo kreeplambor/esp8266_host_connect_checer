@@ -227,7 +227,7 @@ ScreenMode screenMode = ScreenMode::Off;
 DisplayStatus cachedStatus = {};
 uint8_t cachedProgress = 0;
 char cachedStage[24] = {};
-uint32_t lastSnowFrameMs = 0;
+uint32_t lastAnimationFrameMs = 0;
 
 // Parameters of the chosen snow variant (test/snow_preview, round 1-3):
 // dense, fast fall, slant shifting. Internal to this animation; the
@@ -246,6 +246,7 @@ struct Flake {
     uint8_t fallAcc;   // px fallen since last slant shift
 };
 
+#if ANIMATION_ON && ANIMATION_TYPE == 0
 Flake snowFlakes[kSnowFlakes];
 bool snowInitialized = false;
 uint32_t snowRngState = 1;
@@ -254,7 +255,9 @@ uint32_t snowRngNext() {
     snowRngState = snowRngState * 1664525UL + 1013904223UL;
     return snowRngState >> 16;
 }
+#endif
 
+#if ANIMATION_ON && ANIMATION_TYPE == 0
 void snowRespawn(Flake& f, bool anywhere, uint8_t index) {
     f.x = static_cast<uint8_t>(snowRngNext() % 128);
     f.y = anywhere ? static_cast<uint8_t>(16 + snowRngNext() % 48)
@@ -308,12 +311,163 @@ void advanceSnow(uint32_t now) {
         }
     }
 }
+#endif
 
 void drawSnow() {
 #if ANIMATION_ON && ANIMATION_TYPE == 0
     initSnowIfNeeded();
     for (uint8_t i = 0; i < kSnowFlakes; ++i) {
         oled.dot(snowFlakes[i].x, snowFlakes[i].y);
+    }
+#endif
+}
+
+// ---------------------------------------------------------------------
+// Glitch animation (lower block y=16..63), chosen in
+// test/glitch_preview_size (round 1) and test/glitch_preview_timing
+// (round 2): bursts of randomly placed rectangles (blocks up to
+// 48x18 px plus thin horizontal slices) whose total area reaches
+// ~15% of the lower block; every pixel under a rectangle is XOR-
+// inverted in the RAM buffer after the foreground is drawn. Both
+// the burst length (2..4 frames) and the quiet pause between
+// bursts (1..4 s) are re-rolled after every phase. The frame is
+// redrawn from scratch every tick, so rectangles never stick.
+// ---------------------------------------------------------------------
+
+constexpr uint8_t kGlitchMaxW = 48;
+constexpr uint8_t kGlitchMaxH = 18;
+constexpr uint8_t kGlitchFillPercent = 15;
+constexpr uint32_t kGlitchFrameMs = 150;
+constexpr uint32_t kGlitchPauseMinMs = 1000;
+constexpr uint32_t kGlitchPauseMaxMs = 4000;
+constexpr uint8_t kGlitchBurstMinFrames = 2;
+constexpr uint8_t kGlitchBurstMaxFrames = 4;
+constexpr uint8_t kGlitchMaxRects = 16;
+constexpr int kGlitchLowerArea = 128 * 48;
+
+struct GlitchRect {
+    uint8_t x;
+    uint8_t y;  // absolute, 16..63
+    uint8_t w;
+    uint8_t h;
+};
+
+#if ANIMATION_ON && ANIMATION_TYPE == 1
+GlitchRect glitchRects[kGlitchMaxRects];
+uint8_t glitchRectCount = 0;
+
+enum class GlitchPhase : uint8_t { Quiet, Burst };
+
+GlitchPhase glitchPhase = GlitchPhase::Quiet;
+uint32_t glitchQuietUntilMs = 0;
+uint8_t glitchFramesLeft = 0;
+bool glitchInitialized = false;
+uint32_t glitchRngState = 1;
+
+uint32_t glitchRngNext() {
+    glitchRngState = glitchRngState * 1664525UL + 1013904223UL;
+    return glitchRngState >> 16;
+}
+
+int glitchRngRange(int minValue, int maxValue) {
+    if (maxValue <= minValue) return minValue;
+    return minValue +
+           static_cast<int>(glitchRngNext() % (maxValue - minValue + 1));
+}
+#endif
+
+#if ANIMATION_ON && ANIMATION_TYPE == 1
+void initGlitchIfNeeded(uint32_t now) {
+    if (glitchInitialized) return;
+    glitchInitialized = true;
+    glitchRngState = now ^ 0x9E3779B9UL;
+    glitchPhase = GlitchPhase::Quiet;
+    glitchRectCount = 0;
+    glitchFramesLeft = 0;
+    glitchQuietUntilMs =
+        now + glitchRngRange(kGlitchPauseMinMs, kGlitchPauseMaxMs);
+}
+
+void generateGlitchRects() {
+    const int targetArea =
+        static_cast<int>(kGlitchFillPercent) * kGlitchLowerArea / 100;
+    int areaSum = 0;
+    uint8_t count = 0;
+    while (areaSum < targetArea && count < kGlitchMaxRects) {
+        int w, h;
+        if (glitchRngNext() % 3 == 0) {  // thin horizontal slice
+            w = kGlitchMaxW;
+            const int sliceMaxH = kGlitchMaxH < 8 ? kGlitchMaxH : 8;
+            h = glitchRngRange(2, sliceMaxH);
+        } else {  // free block
+            w = glitchRngRange(4, kGlitchMaxW);
+            h = glitchRngRange(3, kGlitchMaxH);
+        }
+        GlitchRect& r = glitchRects[count];
+        r.w = static_cast<uint8_t>(w);
+        r.h = static_cast<uint8_t>(h);
+        r.x = static_cast<uint8_t>(glitchRngRange(0, 128 - w));
+        r.y = static_cast<uint8_t>(16 + glitchRngRange(0, 48 - h));
+        areaSum += w * h;
+        ++count;
+    }
+    glitchRectCount = count;
+}
+
+// Advances the quiet <-> burst phase machine once per animation
+// frame. On burst frames a fresh rectangle set is generated; when
+// the burst ends the next quiet pause is rolled.
+void advanceGlitch(uint32_t now) {
+    initGlitchIfNeeded(now);
+    if (glitchPhase == GlitchPhase::Quiet) {
+        if (static_cast<int32_t>(now - glitchQuietUntilMs) < 0) {
+            glitchRectCount = 0;
+            return;
+        }
+        glitchPhase = GlitchPhase::Burst;
+        glitchFramesLeft = static_cast<uint8_t>(glitchRngRange(
+            kGlitchBurstMinFrames, kGlitchBurstMaxFrames));
+    }
+    generateGlitchRects();
+    if (--glitchFramesLeft == 0) {
+        glitchPhase = GlitchPhase::Quiet;
+        glitchQuietUntilMs =
+            now + glitchRngRange(kGlitchPauseMinMs, kGlitchPauseMaxMs);
+    }
+}
+#endif
+
+// Inverts every pixel under the active rectangles by XOR-ing the
+// SSD1306 RAM buffer. Relies on the GyverOLED 1.6.4 buffer layout
+// (public _oled_buffer, verified on hardware in the glitch
+// previews): byte index = x*8 + (y>>3), each byte holds 8 vertical
+// pixels of one column, LSB on top. Pages fully inside a rectangle
+// use mask 0xFF, edge pages a partial bit mask. Rectangles are
+// clamped to the lower block, so the top block is never touched.
+void applyGlitch() {
+#if ANIMATION_ON && ANIMATION_TYPE == 1 && OLED_USE_BUFFER
+    for (uint8_t i = 0; i < glitchRectCount; ++i) {
+        const GlitchRect& r = glitchRects[i];
+        const int x0 = r.x;
+        const int x1 = r.x + r.w - 1;
+        const int y0 = r.y;
+        const int y1 = r.y + r.h - 1;
+        const int page0 = y0 >> 3;
+        const int page1 = y1 >> 3;
+        for (int x = x0; x <= x1; ++x) {
+            for (int page = page0; page <= page1; ++page) {
+                const int top = y0 > (page << 3) ? y0 : (page << 3);
+                const int bottom =
+                    y1 < ((page << 3) + 7) ? y1 : ((page << 3) + 7);
+                const int span = bottom - top + 1;
+                const uint8_t mask =
+                    span >= 8
+                        ? 0xFF
+                        : static_cast<uint8_t>(
+                              ((1u << span) - 1u) << (top - (page << 3)));
+                oled._oled_buffer[x * 8 + page] ^= mask;
+            }
+        }
     }
 #endif
 }
@@ -390,6 +544,7 @@ static void drawCheckingFrame(uint8_t progressPercent, const char* stageText,
         oled.rect(0, 62, xEnd + 1, 62, OLED_FILL);
         oled.rect(0, 63, xEnd + 2, 63, OLED_FILL);
     }
+    applyGlitch();
 }
 
 void showChecking(uint8_t progressPercent, const char* stageText,
@@ -440,6 +595,7 @@ static void drawStatusFrame(const DisplayStatus& status) {
     printRightAligned(days, 40, 126);
     printRightAligned(hours, 48, 126);
     printRightAligned(minutes, 56, 126);
+    applyGlitch();
 }
 
 void showStatus(const DisplayStatus& status) {
@@ -452,17 +608,23 @@ void showStatus(const DisplayStatus& status) {
 
 void update(uint32_t now) {
     if (!available) return;
-#if ANIMATION_ON && ANIMATION_TYPE == 0
+#if ANIMATION_ON && (ANIMATION_TYPE == 0 || ANIMATION_TYPE == 1)
     if (screenMode != ScreenMode::Status &&
         screenMode != ScreenMode::Checking) {
         return;
     }
-    if (static_cast<uint32_t>(now - lastSnowFrameMs) < kSnowFrameMs) {
+    const uint32_t frameMs = ANIMATION_TYPE == 1 ? kGlitchFrameMs
+                                                  : kSnowFrameMs;
+    if (static_cast<uint32_t>(now - lastAnimationFrameMs) < frameMs) {
         return;
     }
-    lastSnowFrameMs = now;
+    lastAnimationFrameMs = now;
+#if ANIMATION_TYPE == 0
     initSnowIfNeeded();
     advanceSnow(now);
+#else
+    advanceGlitch(now);
+#endif
     if (screenMode == ScreenMode::Status) {
         drawStatusFrame(cachedStatus);
     } else {

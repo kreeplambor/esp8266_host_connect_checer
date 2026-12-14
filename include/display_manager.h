@@ -20,9 +20,10 @@ namespace DisplayManager {
     void showChecking(uint8_t progressPercent, const char* stageText,
                       const DisplayStatus& status);
     void showStatus(const DisplayStatus& status);
-    // Advances the snowfall animation (lower block only) when due;
-    // called every loop iteration, throttled internally by millis().
-    // No-op on splash/off screens and when ANIMATION_ON is 0.
+    // Advances the lower-block animation (snow or glitch, selected
+    // by ANIMATION_TYPE in config.h) when due; called every loop
+    // iteration, throttled internally by millis(). No-op on
+    // splash/off screens and when ANIMATION_ON is 0.
     void update(uint32_t now);
     void clear();
     void setPower(bool on);
