@@ -62,6 +62,9 @@
 #define OLED_USE_BUFFER 1
 #define OLED_CONTRAST_VALUE 127
 #define BOOT_SPLASH_MS 1000
+// Фоновая загрузка под заставкой (Wi-Fi + NTP + первая проверка) ждёт
+// завершения не дольше этого времени, дальше — обычный статус-экран.
+#define BOOT_WAIT_TIMEOUT_MS 60000UL
 #define STATUS_REFRESH_MS 60000
 
 // ============================================================================

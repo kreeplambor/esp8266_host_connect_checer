@@ -49,6 +49,13 @@ bool lastClockValid = false;
 uint32_t lastClockMinute = 0;
 int8_t lastRssiLevel = -1;
 
+// Фоновая загрузка: пока активна, на дисплее остаётся заставка, а Wi-Fi,
+// синхронизация NTP и первая проверка идут в фоне; статус/Checking не
+// рисуются. Завершается после первой проверки и синка NTP (или по таймауту).
+bool bootSplashActive = true;
+bool firstCheckDone = false;
+uint32_t bootStartedMs = 0;
+
 __attribute__((unused))
 const char* stateToString(AppState value) {
     switch (value) {
@@ -91,6 +98,10 @@ DisplayStatus currentDisplayStatus() {
 }
 
 void refreshStatus(uint32_t now, bool force) {
+    // Фоновая загрузка: статус-экран не показываем, пока заставка активна.
+    if (bootSplashActive) {
+        return;
+    }
     const bool clockValid = TimeManager::isSynced();
     const uint32_t minute = clockValid ? static_cast<uint32_t>(time(nullptr) / 60) : 0;
     const int8_t level = rssiLevel(WifiManager::info().rssi);
@@ -311,6 +322,10 @@ void applyResult(const CheckResult& result, uint32_t now) {
 }
 
 void onCheckProgress(CheckStage stage) {
+    // Первая проверка при загрузке идёт в фоне под заставкой.
+    if (bootSplashActive) {
+        return;
+    }
     // Подписи рисуются scale 2 (12 px/символ) — не длиннее 10 символов.
     uint8_t percent = 0;
     const char* stageText = "подождите";
@@ -346,6 +361,7 @@ void beginCheck(uint32_t now) {
         return;
     }
 
+    firstCheckDone = true;
     applyResult(lastResult, doneMs);
 }
 
@@ -377,7 +393,22 @@ void updateDurationClock() {
     }
 }
 
+// Завершение фоновой загрузки: первая проверка выполнена и время
+// синхронизировано — либо истёк предел ожидания (недоступны Wi-Fi/NTP).
+void maybeFinishBoot(uint32_t now) {
+    if (!bootSplashActive) {
+        return;
+    }
+    const bool timedOut = static_cast<uint32_t>(now - bootStartedMs) >= BOOT_WAIT_TIMEOUT_MS;
+    if (!timedOut && !(firstCheckDone && TimeManager::isSynced())) {
+        return;
+    }
+    bootSplashActive = false;
+    refreshStatus(now, true);
+}
+
 void handleState(uint32_t now) {
+    maybeFinishBoot(now);
     switch (state) {
         case AppState::Init:
             if (static_cast<uint32_t>(now - stateSinceMs) >= BOOT_SPLASH_MS) {
@@ -514,6 +545,7 @@ void setup() {
 
     state = AppState::Init;
     stateSinceMs = millis();
+    bootStartedMs = stateSinceMs;
     lastCheckAtMs = 0;
     lastStatusRefreshMs = millis();
     lastResult = {};
