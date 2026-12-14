@@ -17,6 +17,12 @@ The device:
   status code;
 - shows Wi-Fi, the current time, the RSSI level, the status
   («Без аварий»/«Авария» — no alarms/alarm) and its duration on the display;
+- the screen is split into two blocks: the upper one, 16 px high
+  (y=0..15) — Wi-Fi, time and RSSI; the lower one, 48 px high
+  (y=16..63) — the status icon, status text and duration (during a
+  check — the stage and progress); a background animation runs in
+  the lower block (`ANIMATION_ON`/`ANIMATION_TYPE` in `config.h`,
+  currently snowfall);
 - keeps the status and its duration in EEPROM, so the counter continues after a
   reboot or power loss instead of starting from zero;
 - prints diagnostics to Serial: reset reason, Wi-Fi state, NTP, HTTP code,
