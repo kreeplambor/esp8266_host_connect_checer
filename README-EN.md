@@ -75,10 +75,12 @@ git update-index --no-skip-worktree include/config.h
 
 ## Status
 
-Stages 0–6 are implemented and verified on hardware. Stage 7 (reliability and
-acceptance) is not closed yet: the 24-hour run, 100+ reconnect/check cycles,
-real power loss, and final bitmaps remain open. Details and the checklist are
-kept locally in `plan.md`; agent-only files are not part of the repository.
+Stages 0–6 are implemented and verified on hardware. The final 64×48 check
+mark and cross are approved on hardware, ported to production and verified
+on the OLED. Stage 7 (reliability and acceptance: 24-hour run, 100+
+reconnect/check cycles, real power loss) is deferred and not tracked in
+this branch. Details are kept locally in `plan.md`; agent-only files are
+not part of the repository.
 
 This branch has no audible alarm: the buzzer code was removed from the main
 branch and is preserved on the `add_buzzer_function` branch.
@@ -216,7 +218,7 @@ pio run -t upload --upload-port COM3
     └── wifi-25.h … wifi-100.h  # 24×8 RSSI bitmaps
 ```
 
-> `AGENTS.md`, `plan.md` and the bitmap design sources `UI/*.vc|*.txt` are
+> `AGENTS.md`, `plan.md` and the whole `UI/` design directory are
 > kept locally and are not part of the repository.
 
 ## Limitations
