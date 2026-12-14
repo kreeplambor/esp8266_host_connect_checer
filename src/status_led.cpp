@@ -25,6 +25,7 @@ uint32_t anchorMs = 0;        // millis() в момент последнего �
 uint32_t anchorPhaseMs = 0;   // фаза внутри секунды в этот момент (0 — не было NTP)
 uint32_t lastAnchorMs = 0;
 bool lit = false;
+bool enabled = STATUS_LED_ENABLED != 0;
 
 void setLit(bool on) {
     if (on == lit) {
@@ -56,8 +57,15 @@ void init() {
     lastAnchorMs = anchorMs - REANCHOR_INTERVAL_MS;
 }
 
+void setEnabled(bool on) {
+    enabled = on;
+    if (!on) {
+        setLit(false);
+    }
+}
+
 void update(uint32_t nowMs, bool timeSynced) {
-    if (!STATUS_LED_ENABLED) {
+    if (!enabled) {
         setLit(false);
         return;
     }

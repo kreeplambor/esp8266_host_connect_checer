@@ -62,12 +62,43 @@
 #define OLED_USE_BUFFER 1
 #define OLED_CONTRAST_VALUE 127
 #define BOOT_SPLASH_MS 1000
+// Фоновая загрузка под заставкой (Wi-Fi + NTP + первая проверка) ждёт
+// завершения не дольше этого времени, дальше — обычный статус-экран.
+#define BOOT_WAIT_TIMEOUT_MS 60000UL
 #define STATUS_REFRESH_MS 60000
+#define PIN_FLASH_BUTTON 0
+
+// ============================================================================
+// flash button (GPIO0), settings menu and display-off (eco) mode
+// ============================================================================
+// Встроенная кнопка FLASH (NodeMCU: GPIO0, замыкание на GND, INPUT_PULLUP).
+// ВНИМАНИЕ: GPIO0 — boot-strap пин: при включении питания/сбросе кнопка
+// должна быть отпущена, иначе ESP8266 уйдёт в download-режим прошивки.
+// EncButton: клики считаются внутри BUTTON_CLICK_TIMEOUT_MS, удержание
+// дольше BUTTON_HOLD_TIMEOUT_MS — событие hold.
+#define BUTTON_DEBOUNCE_MS 50
+#define BUTTON_CLICK_TIMEOUT_MS 500
+#define BUTTON_HOLD_TIMEOUT_MS 600
+// Меню настроек закрывается после этого бездействия.
+#define MENU_TIMEOUT_MS 180000UL
+// Eco-режим (5 кликов): проверка соединения и ресинк NTP делаются редко.
+#define DISPLAY_OFF_CHECK_INTERVAL_MS 900000UL
+#define DISPLAY_OFF_NTP_INTERVAL_MS 7200000UL
+// В eco-режиме часы (HH:MM по центру нижнего блока) видны это окно после
+// входа в eco и после каждого нажатия кнопки; дальше экран гаснет.
+#define ECO_CLOCK_WINDOW_MS 60000UL
+// Яркость дисплея в меню: от MIN с шагом STEP до MAX (проценты). 0% нет:
+// нельзя уйти в невидимое меню.
+#define BRIGHTNESS_MIN_PERCENT 10
+#define BRIGHTNESS_STEP_PERCENT 10
+#define BRIGHTNESS_MAX_PERCENT 100
 
 // ============================================================================
 // animation on the lower display block (y=16..63)
 // ============================================================================
 // Анимация нижнего блока дисплея под верхней полосой.
+// ANIMATION_ON/ANIMATION_TYPE теперь только фабричный дефолт: после первой
+// записи в EEPROM тип анимации выбирается в меню настроек (runtime).
 // ANIMATION_ON включает анимацию: 0 — выключена (статичные экраны,
 // как раньше), 1 — включена. ANIMATION_TYPE выбирает тип анимации:
 // 0 — падающий снег (выбран по железу в test/snow_preview),
@@ -84,7 +115,8 @@
 // ============================================================================
 // Встроенный светодиод платы (GPIO2/D4, активный низкий уровень;
 // инверсия учитывается в src/status_led.cpp).
-// STATUS_LED_ENABLED: 1 — мигание включено, 0 — выключено (светодиод гаснет).
+// STATUS_LED_ENABLED: фабричный дефолт — 1 мигание включено, 0 выключено;
+// дальше переключается в меню настроек и хранится в EEPROM.
 #ifndef STATUS_LED_ENABLED
 #define STATUS_LED_ENABLED 1
 #endif
