@@ -9,6 +9,7 @@
 #include <Wire.h>
 #include <GyverOLED.h>
 
+#include "../bitmaps/wifi-error-64x48.h"
 #include "../bitmaps/wifi-25.h"
 #include "../bitmaps/wifi-50.h"
 #include "../bitmaps/wifi-75.h"
@@ -277,6 +278,13 @@ void drawStatusOkCheck() {
     oled.circle(kVertexX, kOriginY + kVertexY, 1, OLED_FILL);
     oled.circle(kLeftX, kOriginY + kLeftY, 1, OLED_FILL);
     oled.circle(kRightX, kOriginY + kRightY, 1, OLED_FILL);
+}
+
+// Иконка «Wi-Fi недоступен»: битмап 64x48 в поле статуса слева внизу.
+// Показывается вместо галочки/крестика при отключённом Wi-Fi.
+void drawWifiErrorIcon() {
+    oled.drawBitmap(0, 16, wifiErrorIcon, wifiErrorIcon_w, wifiErrorIcon_h,
+                    BITMAP_NORMAL, BUF_ADD);
 }
 
 // Финальный крестик для экрана аварии (вариант B из test/cross_preview,
@@ -803,7 +811,9 @@ static void drawStatusFrame(const DisplayStatus& status) {
     drawTopLine(status);
     drawSnow();
 
-    if (status.alarmActive) {
+    if (!status.wifiConnected) {
+        drawWifiErrorIcon();
+    } else if (status.alarmActive) {
         drawStatusAlarmCross();
     } else {
         drawStatusOkCheck();
