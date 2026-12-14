@@ -9,7 +9,6 @@
 #include "../bitmaps/wifi-50.h"
 #include "../bitmaps/wifi-75.h"
 #include "../bitmaps/wifi-100.h"
-#include "../bitmaps/status-alarm.h"
 
 namespace {
 
@@ -181,6 +180,27 @@ void drawStatusOkCheck() {
     oled.circle(kRightX, kOriginY + kRightY, 1, OLED_FILL);
 }
 
+// Финальный крестик для экрана аварии (вариант B из test/cross_preview,
+// выбран по железу): поле 64x48 с началом (0,16), ширина 28 px
+// (x=18..46), высота y=7..41. Рисуется так же, как галочка: пучок из
+// 3 линий на диагональ + залитые окружности радиуса 1 на концах.
+void drawStatusAlarmCross() {
+    static const int kLeftX = 18, kRightX = 46;
+    static const int kTopY = 7, kBottomY = 41;
+    static const int kOriginY = 16;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        oled.line(kLeftX, kOriginY + kTopY + dy,
+                  kRightX, kOriginY + kBottomY + dy);
+        oled.line(kRightX, kOriginY + kTopY + dy,
+                  kLeftX, kOriginY + kBottomY + dy);
+    }
+    oled.circle(kLeftX, kOriginY + kTopY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kTopY, 1, OLED_FILL);
+    oled.circle(kLeftX, kOriginY + kBottomY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kBottomY, 1, OLED_FILL);
+}
+
 }  // namespace
 
 namespace DisplayManager {
@@ -260,7 +280,7 @@ void showStatus(const DisplayStatus& status) {
     drawTopLine(status);
 
     if (status.alarmActive) {
-        oled.drawBitmap(0, 16, alarmIcon64x48, 64, 48, BITMAP_NORMAL, BUF_ADD);
+        drawStatusAlarmCross();
     } else {
         drawStatusOkCheck();
     }
