@@ -1,8 +1,10 @@
 #include "display_manager.h"
 
 #include "config.h"
+#include "state_store.h"
 
 #include <string.h>
+#include <time.h>
 
 #include <Wire.h>
 #include <GyverOLED.h>
@@ -21,6 +23,55 @@ GyverOLED<SSD1306_128x64, OLED_NO_BUFFER> oled(OLED_I2C_ADDR);
 #endif
 
 bool available = false;
+bool displaySuspended = false;
+bool ecoPoweredOff = false;
+char ecoClockCache[6] = {};
+// Часы eco-окна «плавают» по нижнему блоку (Y=16..63) и отскакивают от его
+// границ с доворотом на случайные 1–10°. Позиция — левый верхний угол
+// текста HH:MM scale 2 (60x16 px); скорость постоянная по модулю.
+float ecoClockX = 34.0f;
+float ecoClockY = 32.0f;
+float ecoClockVx = 0.0f;
+float ecoClockVy = 0.0f;
+bool ecoClockMoving = false;
+int ecoClockLastDrawnX = -1;
+int ecoClockLastDrawnY = -1;
+bool ecoClockLastBlink = false;
+uint32_t lastEcoClockFrameMs = 0;
+constexpr uint32_t kEcoClockFrameMs = 50;
+constexpr float kEcoClockSpeedPxS = 14.0f;
+constexpr int kEcoClockMinX = 0;
+constexpr int kEcoClockMaxX = OLED_WIDTH - 60;   // 60 px — ширина "HH:MM" scale 2
+constexpr int kEcoClockMinY = 16;                // верх нижнего блока
+constexpr int kEcoClockMaxY = 48;                // 48 + 16 px текста = низ блока 63
+// Runtime-режим анимации; стартовое значение — фабричный дефолт из config.h,
+// дальше им владеет сохранённая настройка (main.cpp при загрузке).
+uint8_t currentAnimationMode = ANIMATION_ON
+    ? (ANIMATION_TYPE == 0 ? ANIM_MODE_SNOW : ANIM_MODE_GLITCH)
+    : ANIM_MODE_OFF;
+uint8_t currentContrast = OLED_CONTRAST_VALUE;
+
+// Кэш последнего кадра меню: update() перестраивает его каждый кадр волны.
+bool menuParamsValid = false;
+uint8_t cachedMenuSelected = 0;
+uint8_t cachedMenuAnimation = ANIM_MODE_OFF;
+bool cachedMenuLed = false;
+uint8_t cachedMenuBrightness = 50;
+// Синусоида в пустой нижней полосе меню (Y=48..63): декор именно меню,
+// от настройки анимации главного экрана не зависит. Константы здесь —
+// подбираются по железу, в config.h не выносятся.
+uint8_t menuSinePhase = 0;
+uint32_t lastMenuSineFrameMs = 0;
+constexpr uint32_t kMenuSineFrameMs = 150;
+constexpr int kMenuSineCenterY = 55;
+constexpr uint8_t kMenuSinePhaseStep = 2;
+// sin(2πi/64) * 5 px, округлённо (-5..5).
+const int8_t kMenuSineTable[64] = {
+    0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
+    5, 5, 5, 5, 5, 4, 4, 4, 4, 3, 3, 2, 2, 1, 1, 0,
+    0, 0, -1, -1, -2, -2, -3, -3, -4, -4, -4, -4, -5, -5, -5, -5,
+    -5, -5, -5, -5, -5, -4, -4, -4, -4, -3, -3, -2, -2, -1, -1, 0,
+};
 
 void flush() {
 #if OLED_USE_BUFFER
@@ -34,6 +85,20 @@ void flush() {
 void flushLower() {
 #if OLED_USE_BUFFER
     oled.update(0, 16, 127, 63);
+#endif
+}
+
+// Sends only the menu sine band (y=48..63, pages 6-7).
+void flushMenuBand() {
+#if OLED_USE_BUFFER
+    oled.update(0, 48, 127, 63);
+#endif
+}
+
+// Sends only the top block (y=0..15) — colon blink in normal mode.
+void flushTop() {
+#if OLED_USE_BUFFER
+    oled.update(0, 0, 127, 15);
 #endif
 }
 
@@ -114,6 +179,15 @@ const uint8_t* rssiIcon(int8_t rssi) {
     return wifiIcon25;
 }
 
+// Двоеточие в часах верхней строки: на чётной секунде горит, на нечётной
+// нет. Секунда — реальная (epoch), пока NTP не синхронизирован — uptime.
+bool clockColonOn(bool clockValid) {
+    if (clockValid) {
+        return (time(nullptr) % 2) == 0;
+    }
+    return ((millis() / 1000UL) % 2UL) == 0UL;
+}
+
 void drawTopLine(const DisplayStatus& status) {
     oled.setScale(1);
     oled.setCursorXY(3, 4);
@@ -121,13 +195,27 @@ void drawTopLine(const DisplayStatus& status) {
 
     if (status.wifiConnected) {
         const char* clockText = status.clockValid ? status.clock : "--:--";
-        oled.setCursorXY(50, 4);
+        if (strlen(clockText) < 5) {
+            clockText = "--:--";
+        }
+        char hours[3] = {clockText[0], clockText[1], '\0'};
+        char minutes[3] = {clockText[3], clockText[4], '\0'};
+        // Ячейки scale 1 по 6 px: часы x=50, двоеточие x=62, минуты x=68.
+        // Гаснущее двоеточие не печатаем вовсе (иначе инвертированный
+        // пробел при httpWarning дал бы сплошную клетку).
         if (status.httpWarning) {
             oled.invertText(true);
-            oled.print(clockText);
+        }
+        oled.setCursorXY(50, 4);
+        oled.print(hours);
+        if (clockColonOn(status.clockValid)) {
+            oled.setCursorXY(62, 4);
+            oled.print(":");
+        }
+        oled.setCursorXY(68, 4);
+        oled.print(minutes);
+        if (status.httpWarning) {
             oled.invertText(false);
-        } else {
-            oled.print(clockText);
         }
         oled.drawBitmap(102, 4, rssiIcon(status.rssi), 24, 8, BITMAP_NORMAL, BUF_ADD);
     } else {
@@ -221,17 +309,20 @@ void drawStatusAlarmCross() {
 // redraw the current flake positions as part of their full frame.
 // ---------------------------------------------------------------------
 
-enum class ScreenMode : uint8_t { Off, Splash, Status, Checking };
+enum class ScreenMode : uint8_t { Off, Splash, Status, Checking, Menu };
 
 ScreenMode screenMode = ScreenMode::Off;
 DisplayStatus cachedStatus = {};
 uint8_t cachedProgress = 0;
 char cachedStage[24] = {};
 uint32_t lastAnimationFrameMs = 0;
+// Последнее отправленное состояние двоеточия верхней строки.
+bool topColonOnLast = false;
+bool topColonTracked = false;
 
 // Parameters of the chosen snow variant (test/snow_preview, round 1-3):
 // dense, fast fall, slant shifting. Internal to this animation; the
-// selectable animation itself lives in config.h (ANIMATION_ON/TYPE).
+// selectable animation itself is the runtime mode (menu setting).
 constexpr uint8_t kSnowFlakes = 36;
 constexpr uint32_t kSnowFrameMs = 150;
 constexpr uint32_t kSnowShiftPeriodMs = 2000;
@@ -246,7 +337,6 @@ struct Flake {
     uint8_t fallAcc;   // px fallen since last slant shift
 };
 
-#if ANIMATION_ON && ANIMATION_TYPE == 0
 Flake snowFlakes[kSnowFlakes];
 bool snowInitialized = false;
 uint32_t snowRngState = 1;
@@ -255,9 +345,7 @@ uint32_t snowRngNext() {
     snowRngState = snowRngState * 1664525UL + 1013904223UL;
     return snowRngState >> 16;
 }
-#endif
 
-#if ANIMATION_ON && ANIMATION_TYPE == 0
 void snowRespawn(Flake& f, bool anywhere, uint8_t index) {
     f.x = static_cast<uint8_t>(snowRngNext() % 128);
     f.y = anywhere ? static_cast<uint8_t>(16 + snowRngNext() % 48)
@@ -311,15 +399,15 @@ void advanceSnow(uint32_t now) {
         }
     }
 }
-#endif
 
 void drawSnow() {
-#if ANIMATION_ON && ANIMATION_TYPE == 0
+    if (currentAnimationMode != ANIM_MODE_SNOW) {
+        return;
+    }
     initSnowIfNeeded();
     for (uint8_t i = 0; i < kSnowFlakes; ++i) {
         oled.dot(snowFlakes[i].x, snowFlakes[i].y);
     }
-#endif
 }
 
 // ---------------------------------------------------------------------
@@ -352,7 +440,6 @@ struct GlitchRect {
     uint8_t h;
 };
 
-#if ANIMATION_ON && ANIMATION_TYPE == 1
 GlitchRect glitchRects[kGlitchMaxRects];
 uint8_t glitchRectCount = 0;
 
@@ -374,9 +461,7 @@ int glitchRngRange(int minValue, int maxValue) {
     return minValue +
            static_cast<int>(glitchRngNext() % (maxValue - minValue + 1));
 }
-#endif
 
-#if ANIMATION_ON && ANIMATION_TYPE == 1
 void initGlitchIfNeeded(uint32_t now) {
     if (glitchInitialized) return;
     glitchInitialized = true;
@@ -435,7 +520,6 @@ void advanceGlitch(uint32_t now) {
             now + glitchRngRange(kGlitchPauseMinMs, kGlitchPauseMaxMs);
     }
 }
-#endif
 
 // Inverts every pixel under the active rectangles by XOR-ing the
 // SSD1306 RAM buffer. Relies on the GyverOLED 1.6.4 buffer layout
@@ -445,7 +529,10 @@ void advanceGlitch(uint32_t now) {
 // use mask 0xFF, edge pages a partial bit mask. Rectangles are
 // clamped to the lower block, so the top block is never touched.
 void applyGlitch() {
-#if ANIMATION_ON && ANIMATION_TYPE == 1 && OLED_USE_BUFFER
+    if (currentAnimationMode != ANIM_MODE_GLITCH) {
+        return;
+    }
+#if OLED_USE_BUFFER
     for (uint8_t i = 0; i < glitchRectCount; ++i) {
         const GlitchRect& r = glitchRects[i];
         const int x0 = r.x;
@@ -472,12 +559,157 @@ void applyGlitch() {
 #endif
 }
 
+// Синусоида по всей ширике полосы Y=48..63: две полные волны на экран,
+// фаза задаёт сдвиг. Рисуется отрезками между соседними точками.
+void drawSineWave() {
+    int prevY = kMenuSineCenterY + kMenuSineTable[menuSinePhase & 63];
+    for (int x = 1; x < OLED_WIDTH; ++x) {
+        const int y = kMenuSineCenterY
+            + kMenuSineTable[(x + menuSinePhase) & 63];
+        oled.line(x - 1, prevY, x, y);
+        prevY = y;
+    }
+}
+
+// Случайное направление скорости часов eco: угол 20–70° к горизонтали
+// в случайном квадранте (без почти горизонтальных/вертикальных траекторий).
+void randomizeEcoClockVelocity() {
+    const float sx = random(0, 2) ? 1.0f : -1.0f;
+    const float sy = random(0, 2) ? 1.0f : -1.0f;
+    const float ang = (20.0f + random(0, 51)) * 0.0174533f;
+    ecoClockVx = cosf(ang) * kEcoClockSpeedPxS * sx;
+    ecoClockVy = sinf(ang) * kEcoClockSpeedPxS * sy;
+}
+
+// После отражения от стены: доворот скорости на случайные ±1–10°
+// (угол отражения = угол падения + 1–10°) с сохранением модуля скорости.
+// Если доворот увёл траекторию почти на ось — перевыбрать направление
+// в том же квадранте, чтобы часы не «ползли» вдоль стены.
+void reflectEcoClockVelocity() {
+    // Знак случайный: random(0,2) даёт 0 или 1 равновероятно, поэтому
+    // доворот бывает как положительным, так и отрицательным.
+    const int deltaDeg = (1 + random(0, 10)) * (random(0, 2) ? 1 : -1);
+    const float rad = static_cast<float>(deltaDeg) * 0.0174533f;
+    const float c = cosf(rad);
+    const float s = sinf(rad);
+    const float nvx = ecoClockVx * c - ecoClockVy * s;
+    const float nvy = ecoClockVx * s + ecoClockVy * c;
+    const float minComponent = kEcoClockSpeedPxS * 0.342f;  // sin(20°)
+    const bool reAim = fabsf(nvx) < minComponent || fabsf(nvy) < minComponent;
+    if (reAim) {
+        const float sx = nvx >= 0.0f ? 1.0f : -1.0f;
+        const float sy = nvy >= 0.0f ? 1.0f : -1.0f;
+        const float ang = (20.0f + random(0, 51)) * 0.0174533f;
+        ecoClockVx = cosf(ang) * kEcoClockSpeedPxS * sx;
+        ecoClockVy = sinf(ang) * kEcoClockSpeedPxS * sy;
+    } else {
+        ecoClockVx = nvx;
+        ecoClockVy = nvy;
+    }
+    // Модуль скорости после всех преобразований — в логе для проверки:
+    // отражение и доворот его сохраняют, re-aim выставляет тот же модуль.
+    const int speed10 = static_cast<int>(
+        sqrtf(ecoClockVx * ecoClockVx + ecoClockVy * ecoClockVy) * 10.0f + 0.5f);
+    Serial.printf("[ECO] bounce delta=%+d deg speed10=%d%s\n", deltaDeg, speed10,
+                  reAim ? " (re-aimed)" : "");
+}
+
+// Кадр часов eco в RAM-буфере: текст scale 2 в текущей позиции,
+// двоеточие меняет состояние раз в секунду (1 с горит / 1 с нет).
+void drawEcoClockText(const char* text) {
+    const char* t = (text != nullptr && strlen(text) >= 5) ? text : "--:--";
+    const int x = static_cast<int>(ecoClockX);
+    const int y = static_cast<int>(ecoClockY);
+    const bool colonOn = (millis() % 2000UL) < 1000UL;
+    char hours[3] = {t[0], t[1], '\0'};
+    char minutes[3] = {t[3], t[4], '\0'};
+
+    oled.clear();
+    oled.setScale(2);
+    oled.invertText(false);
+    oled.setCursorXY(x, y);
+    oled.print(hours);
+    oled.setCursorXY(x + 24, y);
+    oled.print(colonOn ? ":" : " ");
+    oled.setCursorXY(x + 36, y);
+    oled.print(minutes);
+    ecoClockLastDrawnX = x;
+    ecoClockLastDrawnY = y;
+    ecoClockLastBlink = colonOn;
+}
+
+// Меню настроек кнопки FLASH. Раскладка — как у проверенной заставки:
+// заголовок в верхнем блоке 16 px, строки scale 1 кратно 8 px по Y,
+// маркер/подпись/значение печатаются в фиксированных колонках X.
+// (Рамка вокруг заголовка не используется: текст в режиме replace
+// стирает пиксели ранее нарисованной рамки в тех же байтах страницы.)
+void drawMenuFrame(uint8_t selectedIndex, uint8_t animationMode,
+                   bool ledEnabled, uint8_t brightnessPercent) {
+    oled.clear();
+    oled.setScale(1);
+    oled.invertText(false);
+    // "НАСТРОЙКИ": 9 символов = 54 px -> x=(128-54)/2=37; по вертикали
+    // строка 8 px в блоке 16 px -> y=4 (как заголовок заставки).
+    // Звёздочки по краям верхнего блока: x=4 и x=118 (зазор до краёв
+    // экрана по 4 px с обеих сторон).
+    oled.setCursorXY(4, 4);
+    oled.print("*");
+    oled.setCursorXY(118, 4);
+    oled.print("*");
+    oled.setCursorXY(37, 4);
+    oled.print("НАСТРОЙКИ");
+
+    const char* animationText = "ВЫКЛ";
+    if (animationMode == ANIM_MODE_SNOW) {
+        animationText = "СНЕГ";
+    } else if (animationMode == ANIM_MODE_GLITCH) {
+        animationText = "ГЛИТЧ";
+    }
+    char brightnessText[8];
+    snprintf(brightnessText, sizeof(brightnessText), "%u%%",
+             static_cast<unsigned>(brightnessPercent));
+
+    // Строки Y=16/24/32/40: маркер x=2, подпись x=10, значение x=90.
+    // Самая длинная подпись "Светодиод:" — 10 символов (60 px, до x=70),
+    // значение из пяти символов от x=90 заканчивается на x=120.
+    oled.setCursorXY(2, 16);
+    oled.print(selectedIndex == 0 ? ">" : " ");
+    oled.setCursorXY(10, 16);
+    oled.print("Анимация:");
+    oled.setCursorXY(90, 16);
+    oled.print(animationText);
+
+    oled.setCursorXY(2, 24);
+    oled.print(selectedIndex == 1 ? ">" : " ");
+    oled.setCursorXY(10, 24);
+    oled.print("Светодиод:");
+    oled.setCursorXY(90, 24);
+    oled.print(ledEnabled ? "ВКЛ" : "ВЫКЛ");
+
+    oled.setCursorXY(2, 32);
+    oled.print(selectedIndex == 2 ? ">" : " ");
+    oled.setCursorXY(10, 32);
+    oled.print("Яркость:");
+    oled.setCursorXY(90, 32);
+    oled.print(brightnessText);
+
+    oled.setCursorXY(2, 40);
+    oled.print(selectedIndex == 3 ? ">" : " ");
+    oled.setCursorXY(10, 40);
+    oled.print("Выход");
+
+    drawSineWave();
+}
+
 }  // namespace
 
 namespace DisplayManager {
 
 bool init() {
     available = false;
+    displaySuspended = false;
+    ecoPoweredOff = false;
+    ecoClockCache[0] = '\0';
     screenMode = ScreenMode::Off;
 
     Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
@@ -493,7 +725,7 @@ bool init() {
 
     oled.clear();
     flush();
-    oled.setContrast(OLED_CONTRAST_VALUE);
+    oled.setContrast(currentContrast);
     oled.autoPrintln(false);
     oled.setPower(true);
 
@@ -507,7 +739,7 @@ bool isAvailable() {
 }
 
 void showBoot() {
-    if (!available) return;
+    if (!available || displaySuspended || screenMode == ScreenMode::Menu) return;
     screenMode = ScreenMode::Splash;
     drawSplash();
 }
@@ -515,7 +747,7 @@ void showBoot() {
 void showWifiConnecting(const char* ssid, uint8_t attempt) {
     (void)ssid;
     (void)attempt;
-    if (!available) return;
+    if (!available || displaySuspended || screenMode == ScreenMode::Menu) return;
     screenMode = ScreenMode::Splash;
     drawSplash();
 }
@@ -549,17 +781,21 @@ static void drawCheckingFrame(uint8_t progressPercent, const char* stageText,
 
 void showChecking(uint8_t progressPercent, const char* stageText,
                   const DisplayStatus& status) {
-    if (!available) return;
+    if (!available || screenMode == ScreenMode::Menu) return;
     if (progressPercent > 100) progressPercent = 100;
 
     cachedStatus = status;
     cachedProgress = progressPercent;
     cachedStage[0] = '\0';
     if (stageText) strncpy(cachedStage, stageText, sizeof(cachedStage) - 1);
+    // Eco: кадр закэширован выше, но не рисуется и не отправляется.
+    if (displaySuspended) return;
     screenMode = ScreenMode::Checking;
 
     drawCheckingFrame(progressPercent, stageText, status);
     flush();
+    topColonOnLast = clockColonOn(status.clockValid);
+    topColonTracked = true;
 }
 
 static void drawStatusFrame(const DisplayStatus& status) {
@@ -599,43 +835,233 @@ static void drawStatusFrame(const DisplayStatus& status) {
 }
 
 void showStatus(const DisplayStatus& status) {
-    if (!available) return;
+    if (!available || screenMode == ScreenMode::Menu) return;
     cachedStatus = status;
+    // Eco: кадр закэширован, но не рисуется и не отправляется.
+    if (displaySuspended) return;
     screenMode = ScreenMode::Status;
     drawStatusFrame(status);
     flush();
+    topColonOnLast = clockColonOn(status.clockValid);
+    topColonTracked = true;
+}
+
+void showMenu(uint8_t selectedIndex, uint8_t mode, bool ledEnabled,
+              uint8_t brightnessPercent) {
+    if (!available || displaySuspended) return;
+    cachedMenuSelected = selectedIndex;
+    cachedMenuAnimation = mode;
+    cachedMenuLed = ledEnabled;
+    cachedMenuBrightness = brightnessPercent;
+    menuParamsValid = true;
+    screenMode = ScreenMode::Menu;
+    drawMenuFrame(selectedIndex, mode, ledEnabled, brightnessPercent);
+    flush();
+}
+
+void exitMenu() {
+    if (screenMode == ScreenMode::Menu) {
+        screenMode = ScreenMode::Off;
+    }
+}
+
+void setAnimationMode(uint8_t mode) {
+    currentAnimationMode = mode > ANIM_MODE_GLITCH ? ANIM_MODE_OFF : mode;
+}
+
+uint8_t animationMode() {
+    return currentAnimationMode;
+}
+
+void setBrightness(uint8_t percent) {
+    if (percent < BRIGHTNESS_MIN_PERCENT) percent = BRIGHTNESS_MIN_PERCENT;
+    if (percent > BRIGHTNESS_MAX_PERCENT) percent = BRIGHTNESS_MAX_PERCENT;
+    currentContrast = static_cast<uint8_t>(
+        static_cast<uint16_t>(percent) * 255 / 100);
+    if (available && !displaySuspended) {
+        oled.setContrast(currentContrast);
+    }
+}
+
+void setSuspended(bool on) {
+    displaySuspended = on;
+    // Новое окно eco начнётся с центра и случайного направления.
+    ecoClockMoving = false;
+    if (!available) return;
+    if (on) {
+        // Питание сразу не гасим: main покажет часы eco-окна,
+        // погасит OLED по истечении окна через setEcoPowerOff(true).
+        ecoPoweredOff = false;
+    } else {
+        ecoPoweredOff = false;
+        oled.setPower(true);
+        oled.setContrast(currentContrast);
+    }
+}
+
+void setEcoPowerOff(bool off) {
+    if (!available || !displaySuspended || off == ecoPoweredOff) return;
+    ecoPoweredOff = off;
+    if (off) {
+        ecoClockMoving = false;
+        oled.setPower(false);
+    } else {
+        oled.setPower(true);
+        oled.setContrast(currentContrast);
+    }
+}
+
+void showEcoClock(const char* clockText) {
+    if (!available || !displaySuspended) return;
+    const char* text = clockText != nullptr ? clockText : "--:--";
+    if (!ecoPoweredOff && strcmp(ecoClockCache, text) == 0) {
+        return;  // та же минута уже на экране, update() двигает дальше сам
+    }
+    strncpy(ecoClockCache, text, sizeof(ecoClockCache) - 1);
+    ecoClockCache[sizeof(ecoClockCache) - 1] = '\0';
+    if (!ecoClockMoving) {
+        // Старт окна: центр нижнего блока и случайное направление.
+        ecoClockX = 34.0f;
+        ecoClockY = 32.0f;
+        randomizeEcoClockVelocity();
+        ecoClockMoving = true;
+        ecoClockLastDrawnX = -1;
+        ecoClockLastDrawnY = -1;
+        lastEcoClockFrameMs = millis();
+    }
+    if (ecoPoweredOff) {
+        ecoPoweredOff = false;
+        oled.setPower(true);
+        oled.setContrast(currentContrast);
+    }
+    drawEcoClockText(text);
+    flush();
+    lastEcoClockFrameMs = millis();
+}
+
+bool suspended() {
+    return displaySuspended;
+}
+
+static void drawCachedFrame() {
+    if (screenMode == ScreenMode::Status) {
+        drawStatusFrame(cachedStatus);
+    } else if (screenMode == ScreenMode::Checking) {
+        drawCheckingFrame(cachedProgress, cachedStage, cachedStatus);
+    }
 }
 
 void update(uint32_t now) {
     if (!available) return;
-#if ANIMATION_ON && (ANIMATION_TYPE == 0 || ANIMATION_TYPE == 1)
+    if (displaySuspended) {
+        // Часы eco-окна: плавное движение с отскоками от границ
+        // нижнего блока; перерисовка только при сдвиге на пиксель
+        // или смене фазы мигания двоеточия.
+        if (ecoPoweredOff || !ecoClockMoving) return;
+        // Знаковая разность: lastEcoClockFrameMs мог выставиться через
+        // millis() внутри showEcoClock позже loop-now — беззнаковая
+        // разность при этом «взрывается» и часы прыгают к стене.
+        const int32_t elapsedMs = static_cast<int32_t>(now - lastEcoClockFrameMs);
+        if (elapsedMs < static_cast<int32_t>(kEcoClockFrameMs)) {
+            return;
+        }
+        float dt = static_cast<float>(elapsedMs) / 1000.0f;
+        lastEcoClockFrameMs = now;
+        // После блокирующих участков (проверка HTTP ~1.5 с) не прыгаем
+        // вперёд на весь лаг: скорость визуально остаётся постоянной.
+        if (dt > 0.1f) {
+            dt = 0.1f;
+        }
+        ecoClockX += ecoClockVx * dt;
+        ecoClockY += ecoClockVy * dt;
+        bool bounced = false;
+        if (ecoClockX < kEcoClockMinX) {
+            ecoClockX = kEcoClockMinX;
+            ecoClockVx = -ecoClockVx;
+            bounced = true;
+        } else if (ecoClockX > kEcoClockMaxX) {
+            ecoClockX = kEcoClockMaxX;
+            ecoClockVx = -ecoClockVx;
+            bounced = true;
+        }
+        if (ecoClockY < kEcoClockMinY) {
+            ecoClockY = kEcoClockMinY;
+            ecoClockVy = -ecoClockVy;
+            bounced = true;
+        } else if (ecoClockY > kEcoClockMaxY) {
+            ecoClockY = kEcoClockMaxY;
+            ecoClockVy = -ecoClockVy;
+            bounced = true;
+        }
+        if (bounced) {
+            reflectEcoClockVelocity();
+        }
+        const int ix = static_cast<int>(ecoClockX);
+        const int iy = static_cast<int>(ecoClockY);
+        const bool colonOn = (now % 2000UL) < 1000UL;
+        if (ix == ecoClockLastDrawnX && iy == ecoClockLastDrawnY
+            && colonOn == ecoClockLastBlink) {
+            return;
+        }
+        drawEcoClockText(ecoClockCache);
+        flushLower();
+        return;
+    }
+    if (screenMode == ScreenMode::Menu) {
+        // Волна в меню не зависит от настройки анимации главного экрана.
+        if (!menuParamsValid) return;
+        if (static_cast<uint32_t>(now - lastMenuSineFrameMs) < kMenuSineFrameMs) {
+            return;
+        }
+        lastMenuSineFrameMs = now;
+        menuSinePhase = static_cast<uint8_t>((menuSinePhase + kMenuSinePhaseStep) & 63);
+        drawMenuFrame(cachedMenuSelected, cachedMenuAnimation,
+                      cachedMenuLed, cachedMenuBrightness);
+        flushMenuBand();
+        return;
+    }
     if (screenMode != ScreenMode::Status &&
         screenMode != ScreenMode::Checking) {
         return;
     }
-    const uint32_t frameMs = ANIMATION_TYPE == 1 ? kGlitchFrameMs
-                                                  : kSnowFrameMs;
-    if (static_cast<uint32_t>(now - lastAnimationFrameMs) < frameMs) {
-        return;
+    // Мигание двоеточия верхней строки: чётная секунда — горит,
+    // нечётная — нет; верхний блок отправляется только при смене состояния.
+    const bool colonOn = clockColonOn(cachedStatus.clockValid);
+    const bool colonChanged = !topColonTracked || colonOn != topColonOnLast;
+    if (currentAnimationMode != ANIM_MODE_OFF) {
+        const uint32_t frameMs = currentAnimationMode == ANIM_MODE_GLITCH
+            ? kGlitchFrameMs
+            : kSnowFrameMs;
+        if (static_cast<uint32_t>(now - lastAnimationFrameMs) >= frameMs) {
+            lastAnimationFrameMs = now;
+            if (currentAnimationMode == ANIM_MODE_SNOW) {
+                initSnowIfNeeded();
+                advanceSnow(now);
+            } else {
+                advanceGlitch(now);
+            }
+            drawCachedFrame();
+            flushLower();
+            if (colonChanged) {
+                flushTop();
+                topColonOnLast = colonOn;
+                topColonTracked = true;
+            }
+            return;
+        }
     }
-    lastAnimationFrameMs = now;
-#if ANIMATION_TYPE == 0
-    initSnowIfNeeded();
-    advanceSnow(now);
-#else
-    advanceGlitch(now);
-#endif
-    if (screenMode == ScreenMode::Status) {
-        drawStatusFrame(cachedStatus);
-    } else {
-        drawCheckingFrame(cachedProgress, cachedStage, cachedStatus);
+    if (colonChanged) {
+        // Анимация выключена или кадр не наступил: перестроить кадр
+        // в буфере с новым состоянием двоеточия и отправить только верх.
+        drawCachedFrame();
+        flushTop();
+        topColonOnLast = colonOn;
+        topColonTracked = true;
     }
-    flushLower();
-#endif
 }
 
 void clear() {
-    if (!available) return;
+    if (!available || displaySuspended) return;
     screenMode = ScreenMode::Off;
     oled.clear();
     flush();
@@ -643,7 +1069,11 @@ void clear() {
 
 void setPower(bool on) {
     if (!available) return;
+    ecoPoweredOff = !on;
     oled.setPower(on);
+    if (on) {
+        oled.setContrast(currentContrast);
+    }
 }
 
 }  // namespace DisplayManager

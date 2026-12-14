@@ -21,7 +21,11 @@ struct TimeInfo {
 namespace TimeManager {
 
 void init();
-void update(bool wifiConnected);
+// resyncIntervalMs > 0 (eco-режим): после успешного синка раз в интервал
+// принудительно повторять NTP-запрос, хотя wall-clock остаётся валиден.
+void update(bool wifiConnected, uint32_t resyncIntervalMs = 0);
+// Принудительно запросить повторный синк при следующем update() с Wi-Fi.
+void requestResync();
 bool isSynced();
 void setTimeValid(bool valid);
 bool getLocalTime(struct tm& out);

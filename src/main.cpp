@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <string.h>
 #include <time.h>
 
 #ifdef APP_TEST_HOOKS
@@ -8,6 +9,7 @@
 #include "config.h"
 #include "display_manager.h"
 #include "http_checker.h"
+#include "input_menu.h"
 #include "state_store.h"
 #include "status_led.h"
 #include "time_manager.h"
@@ -48,6 +50,10 @@ char lastCheckClock[9] = "--:--:--";
 bool lastClockValid = false;
 uint32_t lastClockMinute = 0;
 int8_t lastRssiLevel = -1;
+
+StoredSettings appSettings = {};
+uint32_t ecoClockUntilMs = 0;  // 0 — окно часов eco неактивно, экран тёмный
+char ecoClockShown[6] = {};
 
 __attribute__((unused))
 const char* stateToString(AppState value) {
@@ -90,7 +96,40 @@ DisplayStatus currentDisplayStatus() {
     return status;
 }
 
+void applyLed() {
+    StatusLed::setEnabled(appSettings.ledEnabled && !InputMenu::displayOff());
+}
+
+// Применить настройки к модулям; при persist — ещё и записать в EEPROM
+// вместе со снимком текущего статуса.
+void applySettings(uint32_t now, bool persist) {
+    DisplayManager::setAnimationMode(appSettings.animationMode);
+    DisplayManager::setBrightness(appSettings.brightnessPercent);
+    applyLed();
+    if (persist) {
+        StateStore::saveSettings(appSettings, now, alarmActive,
+                                 statusSinceEpoch, statusDurationMs);
+        Serial.printf("[SET] anim=%u led=%d bright=%u%%\n",
+                      static_cast<unsigned>(appSettings.animationMode),
+                      appSettings.ledEnabled ? 1 : 0,
+                      static_cast<unsigned>(appSettings.brightnessPercent));
+    }
+}
+
+void showEcoClockNow() {
+    char clockText[6];
+    TimeManager::formatClockHM(clockText, sizeof(clockText));
+    DisplayManager::showEcoClock(clockText);
+    strncpy(ecoClockShown, clockText, sizeof(ecoClockShown) - 1);
+    ecoClockShown[sizeof(ecoClockShown) - 1] = '\0';
+}
+
 void refreshStatus(uint32_t now, bool force) {
+    // Меню и eco-режим владеют экраном: статус не перерисовываем, пока
+    // они активны (сама логика статуса и проверок идёт как раньше).
+    if (InputMenu::menuOpen() || InputMenu::displayOff()) {
+        return;
+    }
     const bool clockValid = TimeManager::isSynced();
     const uint32_t minute = clockValid ? static_cast<uint32_t>(time(nullptr) / 60) : 0;
     const int8_t level = rssiLevel(WifiManager::info().rssi);
@@ -325,6 +364,13 @@ void onCheckProgress(CheckStage stage) {
 }
 
 void beginCheck(uint32_t now) {
+    // Пока открыто меню настроек, проверки не запускаем: HttpChecker
+    // блокирует цикл (TLS), и жесты кнопки в это окно теряются — выход
+    // из меню по длинному нажатию мог не регистрироваться. После закрытия
+    // меню проверка начнётся сразу: lastCheckAtMs к тому моменту устарел.
+    if (InputMenu::menuOpen()) {
+        return;
+    }
     if (!WifiManager::isConnected()) {
         enterWifiError(now);
         return;
@@ -404,7 +450,9 @@ void handleState(uint32_t now) {
         case AppState::Idle:
             if (!WifiManager::isConnected()) {
                 enterWifiConnecting(now);
-            } else if (static_cast<uint32_t>(now - lastCheckAtMs) >= CHECK_INTERVAL_MS) {
+            } else if (static_cast<uint32_t>(now - lastCheckAtMs)
+                       >= (InputMenu::displayOff() ? DISPLAY_OFF_CHECK_INTERVAL_MS
+                                                   : CHECK_INTERVAL_MS)) {
                 beginCheck(now);
             } else {
                 refreshStatus(now, false);
@@ -451,6 +499,11 @@ void handleTestHooks() {
                           stored.alarmActive ? 1 : 0,
                           static_cast<unsigned long>(stored.durationSec),
                           static_cast<unsigned long>(stored.statusSinceEpoch));
+            const StoredSettings set = StateStore::settings();
+            Serial.printf("[TEST] settings anim=%u led=%d bright=%u%%\n",
+                          static_cast<unsigned>(set.animationMode),
+                          set.ledEnabled ? 1 : 0,
+                          static_cast<unsigned>(set.brightnessPercent));
         } else if (ch == '?') {
             Serial.printf("[TEST] state=%s heap=%u maxBlock=%u\n",
                           stateToString(state),
@@ -476,12 +529,18 @@ void setup() {
                   ESP.getFreeHeap(),
                   ESP.getMaxFreeBlockSize());
 
+    // Настройки из EEPROM нужны до инициализации дисплея (яркость/анимация
+    // применяются сразу, до заставки).
+    StateStore::init(configStartEpoch());
+    appSettings = StateStore::settings();
+
     const bool displayOk = DisplayManager::init();
     TimeManager::init();
     WifiManager::init();
     HttpChecker::init();
     StatusLed::init();
-    StateStore::init(configStartEpoch());
+    InputMenu::init();
+    applySettings(millis(), false);
 
     DisplayManager::showBoot();
 
@@ -511,6 +570,10 @@ void setup() {
                   alarmActive ? 1 : 0,
                   static_cast<unsigned long>(statusDurationMs / 1000ULL),
                   static_cast<unsigned long>(statusSinceEpoch));
+    Serial.printf("[SET] anim=%u led=%d bright=%u%%\n",
+                  static_cast<unsigned>(appSettings.animationMode),
+                  appSettings.ledEnabled ? 1 : 0,
+                  static_cast<unsigned>(appSettings.brightnessPercent));
 
     state = AppState::Init;
     stateSinceMs = millis();
@@ -533,11 +596,54 @@ void loop() {
     handleTestHooks();
 #endif
 
+    const InputMenu::Events uiEvents = InputMenu::update(now, appSettings);
+    if (uiEvents.settingsChanged) {
+        applySettings(now, true);
+    }
+    if (uiEvents.displayOffToggled) {
+        const bool off = InputMenu::displayOff();
+        DisplayManager::setSuspended(off);
+        applyLed();
+        if (off) {
+            // Вход в eco: часы на окно, дальше экран погаснет сам.
+            ecoClockUntilMs = now + ECO_CLOCK_WINDOW_MS;
+            showEcoClockNow();
+        } else {
+            ecoClockUntilMs = 0;
+        }
+        Serial.printf("[BTN] %s\n", off ? "eco on: clock window" : "eco off");
+    }
+    if (uiEvents.ecoClockRequested && InputMenu::displayOff()) {
+        // Нажатие в eco (меньше пяти кликов): часы ещё на окно.
+        ecoClockUntilMs = now + ECO_CLOCK_WINDOW_MS;
+        showEcoClockNow();
+    }
+
     WifiManager::update();
-    TimeManager::update(WifiManager::isConnected());
+    TimeManager::update(WifiManager::isConnected(),
+                        InputMenu::displayOff() ? DISPLAY_OFF_NTP_INTERVAL_MS : 0);
     StatusLed::update(now, TimeManager::isSynced());
     updateDurationClock();
     handleState(now);
+    if (uiEvents.menuClosed
+        || (uiEvents.displayOffToggled && !InputMenu::displayOff())) {
+        // Меню закрылось или дисплей проснулся: вернуть актуальный статус.
+        refreshStatus(now, true);
+    }
+    if (InputMenu::displayOff() && ecoClockUntilMs != 0) {
+        if (static_cast<int32_t>(now - ecoClockUntilMs) >= 0) {
+            DisplayManager::setEcoPowerOff(true);
+            ecoClockUntilMs = 0;
+            ecoClockShown[0] = '\0';
+            Serial.println(F("[ECO] clock window ended, display off"));
+        } else {
+            char clockText[6];
+            TimeManager::formatClockHM(clockText, sizeof(clockText));
+            if (strcmp(clockText, ecoClockShown) != 0) {
+                showEcoClockNow();
+            }
+        }
+    }
     DisplayManager::update(now);
     StateStore::update(now, alarmActive, statusSinceEpoch, statusDurationMs);
     yield();

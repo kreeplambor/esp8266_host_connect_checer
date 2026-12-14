@@ -8,6 +8,10 @@
 namespace StatusLed {
     void init();
 
+    // Runtime-включение мигания (настройка меню); STATUS_LED_ENABLED в
+    // config.h — только фабричный дефолт. Выключенный LED сразу гаснет.
+    void setEnabled(bool enabled);
+
     // Вызывается из loop(). timeSynced — TimeManager::isSynced().
     void update(uint32_t nowMs, bool timeSynced);
 }

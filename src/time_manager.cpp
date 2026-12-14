@@ -14,6 +14,8 @@ constexpr time_t MIN_VALID_EPOCH = 1600000000;
 
 TimeInfo timeInfo = {};
 uint32_t retryAtMs = 0;
+uint32_t lastSyncedAtMs = 0;
+bool forceResync = false;
 
 void setState(TimeSyncState newState) {
     if (timeInfo.state != newState) {
@@ -26,6 +28,7 @@ void setState(TimeSyncState newState) {
 }
 
 void startSync(uint32_t now) {
+    forceResync = false;
     configTzTime(TZ_INFO, NTP_SERVER_1, NTP_SERVER_2);
     timeInfo.lastSyncAttemptMs = now;
     setState(TimeSyncState::Syncing);
@@ -41,9 +44,15 @@ void init() {
     timeInfo.state = TimeSyncState::WaitingWifi;
     timeInfo.lastSyncAttemptMs = millis();
     retryAtMs = 0;
+    lastSyncedAtMs = 0;
+    forceResync = false;
 }
 
-void update(bool wifiConnected) {
+void requestResync() {
+    forceResync = true;
+}
+
+void update(bool wifiConnected, uint32_t resyncIntervalMs) {
     uint32_t now = millis();
     time_t epoch = time(nullptr);
 
@@ -52,7 +61,16 @@ void update(bool wifiConnected) {
         timeInfo.epoch = epoch;
         if (timeInfo.state != TimeSyncState::Synced) {
             setState(TimeSyncState::Synced);
+            lastSyncedAtMs = now;
             TIME_LOG("TIME synced epoch=%ld\n", static_cast<long>(epoch));
+        } else if (wifiConnected
+                   && (forceResync
+                       || (resyncIntervalMs > 0
+                           && static_cast<uint32_t>(now - lastSyncedAtMs) >= resyncIntervalMs))) {
+            // Часы валидны, но в eco-режиме нужен свежий NTP-синк по интервалу.
+            // startSync вернёт состояние в Synced на следующей итерации
+            // (epoch по-прежнему валиден) и переякорит lastSyncedAtMs.
+            startSync(now);
         }
         return;
     }
