@@ -9,7 +9,6 @@
 #include "../bitmaps/wifi-50.h"
 #include "../bitmaps/wifi-75.h"
 #include "../bitmaps/wifi-100.h"
-#include "../bitmaps/status-ok.h"
 #include "../bitmaps/status-alarm.h"
 
 namespace {
@@ -159,6 +158,29 @@ void drawSplash() {
     flush();
 }
 
+// Финальная галочка для экрана «без аварий» (вариант A из
+// test/check_preview, выбран по железу): поле 64x48 с началом (0,16),
+// внутренний угол в вершине ~71 градус, вершина у нижнего края поля.
+// Рисуется примитивами GyverOLED: line() даёт 1 px, поэтому толщина
+// набирается сдвигом линий на -1/0/+1 px по вертикали; стык в вершине
+// и концы закрываются залитыми окружностями радиуса 1.
+void drawStatusOkCheck() {
+    static const int kLeftX = 11, kLeftY = 24;
+    static const int kVertexX = 22, kVertexY = 43;
+    static const int kRightX = 52, kRightY = 8;
+    static const int kOriginY = 16;
+
+    for (int dy = -1; dy <= 1; ++dy) {
+        oled.line(kLeftX, kOriginY + kLeftY + dy,
+                  kVertexX, kOriginY + kVertexY + dy);
+        oled.line(kVertexX, kOriginY + kVertexY + dy,
+                  kRightX, kOriginY + kRightY + dy);
+    }
+    oled.circle(kVertexX, kOriginY + kVertexY, 1, OLED_FILL);
+    oled.circle(kLeftX, kOriginY + kLeftY, 1, OLED_FILL);
+    oled.circle(kRightX, kOriginY + kRightY, 1, OLED_FILL);
+}
+
 }  // namespace
 
 namespace DisplayManager {
@@ -237,8 +259,11 @@ void showStatus(const DisplayStatus& status) {
     oled.clear();
     drawTopLine(status);
 
-    const uint8_t* icon = status.alarmActive ? alarmIcon64x48 : statusIcon64x48;
-    oled.drawBitmap(0, 16, icon, 64, 48, BITMAP_NORMAL, BUF_ADD);
+    if (status.alarmActive) {
+        oled.drawBitmap(0, 16, alarmIcon64x48, 64, 48, BITMAP_NORMAL, BUF_ADD);
+    } else {
+        drawStatusOkCheck();
+    }
 
     oled.setScale(1);
     const char* statusText = status.alarmActive ? "Авария" : "Без аварий";

@@ -1,7 +1,9 @@
-"""Generate placeholder 64x48 status icons into ``bitmaps/*.h``.
+"""Generate the placeholder 64x48 alarm icon into ``bitmaps/status-alarm.h``.
 
-The generated headers are included by ``src/display_manager.cpp``. Design
-mockups in ``bitmaps/*.vc`` and ``bitmaps/*.txt`` are local-only and are not
+The generated header is included by ``src/display_manager.cpp``. The
+status-ok check mark is final and is drawn with GyverOLED primitives in
+``src/display_manager.cpp`` (no bitmap), so it is not generated here.
+Design mockups in ``UI/*.vc`` and ``UI/*.txt`` are local-only and are not
 touched by this script.
 """
 
@@ -74,13 +76,6 @@ def write_header(path, name, data, comment):
     print(f"Updated {path}")
 
 
-status = blank()
-# V shape placeholder scaled to 64x48: right arm top-right -> bottom-center,
-# left arm mid-left -> bottom-center.
-draw_line(status, 48, 7, 16, 47, 3)
-draw_line(status, 0, 27, 16, 47, 3)
-status_data = to_vertical_bytes(status)
-
 alarm = blank()
 # X shape placeholder scaled to 64x48.
 draw_line(alarm, 8, 7, 56, 47, 3)
@@ -89,17 +84,10 @@ alarm_data = to_vertical_bytes(alarm)
 
 BITMAPS.mkdir(exist_ok=True)
 write_header(
-    BITMAPS / "status-ok.h",
-    "statusIcon64x48",
-    status_data,
-    "«Галочка»: хост доступен, аварии нет.",
-)
-write_header(
     BITMAPS / "status-alarm.h",
     "alarmIcon64x48",
     alarm_data,
     "«Крестик»: сервис недоступен, активная авария.",
 )
 
-print(f"statusIcon64x48: {len(status_data)} bytes")
 print(f"alarmIcon64x48: {len(alarm_data)} bytes")

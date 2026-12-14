@@ -214,11 +214,10 @@ pio run -t upload --upload-port COM3
 ├── .github/workflows/      # CI build
 └── bitmaps/
     ├── wifi-25.h … wifi-100.h  # 24×8 RSSI bitmaps
-    ├── status-ok.h             # checkmark: host is available
     └── status-alarm.h          # cross: service is unavailable
 ```
 
-> `AGENTS.md`, `plan.md` and the bitmap design sources `bitmaps/*.vc|*.txt` are
+> `AGENTS.md`, `plan.md` and the bitmap design sources `UI/*.vc|*.txt` are
 > kept locally and are not part of the repository.
 
 ## Limitations
@@ -227,7 +226,7 @@ pio run -t upload --upload-port COM3
 - `HttpChecker::check()` blocks the main loop during a check; the TLS
   handshake in core 3.1.2 can take up to ~15 s.
 - The final 64×48 bitmaps from the local design sources
-  `bitmaps/status-ok.vc` and `bitmaps/status-alarm.vc` are not approved yet;
+  `UI/status-ok.vc` and `UI/status-alarm.vc` are not approved yet;
   the current icons are temporary.
 - Agent-only files `AGENTS.md` and `plan.md` are kept locally and are not part
   of the repository.

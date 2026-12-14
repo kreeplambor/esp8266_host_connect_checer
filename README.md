@@ -211,11 +211,10 @@ pio run -t upload --upload-port COM3
 ├── .github/workflows/      # CI-сборка
 └── bitmaps/
     ├── wifi-25.h … wifi-100.h  # RSSI-битмапы 24×8
-    ├── status-ok.h             # «галочка»: хост доступен
     └── status-alarm.h          # «крестик»: сервис недоступен
 ```
 
-> `AGENTS.md`, `plan.md` и исходники макетов `bitmaps/*.vc|*.txt` ведутся
+> `AGENTS.md`, `plan.md` и исходники макетов `UI/*.vc|*.txt` ведутся
 > локально и в репозиторий не входят.
 
 ## Ограничения
@@ -223,8 +222,8 @@ pio run -t upload --upload-port COM3
 - TLS-сертификат не проверяется (`setInsecure()`).
 - `HttpChecker::check()` блокирует основной цикл на время проверки; TLS-
   рукопожатие в core 3.1.2 может занимать до ~15 с.
-- Финальные bitmap 64×48 из локальных макетов `bitmaps/status-ok.vc` и
-  `bitmaps/status-alarm.vc` ещё не утверждены; текущие иконки — временные.
+- Финальные bitmap 64×48 из локальных макетов `UI/status-ok.vc` и
+  `UI/status-alarm.vc` ещё не утверждены; текущие иконки — временные.
 - Служебные файлы `AGENTS.md` и `plan.md` не входят в репозиторий и ведутся
   локально на русском.
 
