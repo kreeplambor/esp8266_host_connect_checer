@@ -9,7 +9,7 @@
 #include <Wire.h>
 #include <GyverOLED.h>
 
-#include "../bitmaps/wifi-error-64x48.h"
+#include "../bitmaps/wifi-error-icon.h"
 #include "../bitmaps/wifi-25.h"
 #include "../bitmaps/wifi-50.h"
 #include "../bitmaps/wifi-75.h"
