@@ -41,7 +41,9 @@ uint32_t statusSinceEpoch = 0;  // 0 = момент смены статуса н
 
 bool alarmActive = false;
 bool httpWarning = false;
-uint8_t httpFailureStreak = 0;
+uint8_t networkFailureStreak = 0;
+uint32_t pendingFailureSinceEpoch = 0;  // 0 = серия ещё не привязана к NTP/sys-времени
+uint32_t pendingFailureSinceMs = 0;
 uint8_t transportFailureStreak = 0;
 
 CheckResult lastResult = {};
@@ -225,12 +227,18 @@ uint32_t configStartEpoch() {
            + static_cast<uint32_t>(STATE_STORE_START_SECOND);
 }
 
-void raiseAlarm(uint32_t now) {
+void resetNetworkFailureSeries() {
+    networkFailureStreak = 0;
+    pendingFailureSinceEpoch = 0;
+    pendingFailureSinceMs = 0;
+}
+
+void raiseAlarmAt(uint32_t now, uint32_t anchorEpoch, uint64_t durationMs) {
     if (!alarmActive) {
         alarmActive = true;
         httpWarning = false;
-        statusDurationMs = 0;
-        statusSinceEpoch = statusEpochNow();
+        statusDurationMs = durationMs;
+        statusSinceEpoch = anchorEpoch;
         lastDurationTickMs = now;
         StateStore::markDirty();
         APP_LOG("[ALARM] raised at %lu\n", static_cast<unsigned long>(now));
@@ -240,9 +248,50 @@ void raiseAlarm(uint32_t now) {
     setState(AppState::Idle, now);
 }
 
+// Учёт одной ошибочной проверки в единой серии: авария и запись якоря —
+// только на NETWORK_FAILURE_THRESHOLD-й ошибке подряд, якорь при этом
+// относится к первой ошибке серии. До порога — только предупреждение,
+// прежний статус/счётчик/EEPROM не трогаются.
+void registerNetworkFailure(uint32_t now, const char* failure) {
+    if (alarmActive) {
+        Serial.printf("[ALARM] %s while active (no clear)\n", failure);
+        setState(AppState::Idle, now);
+        return;
+    }
+    if (networkFailureStreak == 0) {
+        pendingFailureSinceEpoch = statusEpochNow();
+        pendingFailureSinceMs = now;
+    }
+    if (networkFailureStreak < 255) {
+        ++networkFailureStreak;
+    }
+    if (networkFailureStreak >= NETWORK_FAILURE_THRESHOLD) {
+        const uint32_t elapsedMs = static_cast<uint32_t>(now - pendingFailureSinceMs);
+        uint32_t anchorEpoch = pendingFailureSinceEpoch;
+        if (anchorEpoch == 0) {
+            const uint32_t epochNow = statusEpochNow();
+            if (epochNow != 0) {
+                anchorEpoch = epochNow - elapsedMs / 1000UL;
+            }
+        }
+        Serial.printf("[ALARM] %s (%u/%u) -> alert\n", failure,
+                      static_cast<unsigned>(networkFailureStreak),
+                      static_cast<unsigned>(NETWORK_FAILURE_THRESHOLD));
+        raiseAlarmAt(now, anchorEpoch, elapsedMs);
+        resetNetworkFailureSeries();
+        return;
+    }
+    httpWarning = true;
+    Serial.printf("[WARN] %s (%u/%u)\n", failure,
+                  static_cast<unsigned>(networkFailureStreak),
+                  static_cast<unsigned>(NETWORK_FAILURE_THRESHOLD));
+    setState(AppState::Idle, now);
+}
+
 void clearAlarm(uint32_t now) {
     alarmActive = false;
     httpWarning = false;
+    resetNetworkFailureSeries();
     statusDurationMs = 0;
     statusSinceEpoch = statusEpochNow();
     lastDurationTickMs = now;
@@ -253,7 +302,8 @@ void clearAlarm(uint32_t now) {
 
 void enterWifiConnecting(uint32_t now) {
     httpWarning = false;
-    httpFailureStreak = 0;
+    // Единая серия сетевых ошибок здесь НЕ сбрасывается: её прерывает
+    // только успешная проверка (см. applyResult()).
     transportFailureStreak = 0;
 
     const char* ssid = WifiManager::info().ssid;
@@ -267,7 +317,7 @@ void enterWifiConnecting(uint32_t now) {
 
 void enterWifiError(uint32_t now) {
     httpWarning = false;
-    httpFailureStreak = 0;
+    // Единая серия сетевых ошибок здесь НЕ сбрасывается (см. выше).
     transportFailureStreak = 0;
     setState(AppState::WifiError, now);
     refreshStatus(now, true);
@@ -294,31 +344,32 @@ void logCheckResult(const CheckResult& result) {
 
 void applyResult(const CheckResult& result, uint32_t now) {
     if (!result.transportOk) {
-        httpFailureStreak = 0;
-        httpWarning = false;
         if (result.error == CheckError::LowMemory) {
+            // Только Serial: LowMemory не двигает серию, не показывает
+            // аварию и не пишет якорь в EEPROM. Состояние Checking при
+            // этом обязательно завершаем, иначе проверки встанут.
             Serial.println(F("[ALARM] МАЛО ПАМЯТИ"));
+            setState(AppState::Idle, now);
         } else {
             if (transportFailureStreak < 255) {
                 ++transportFailureStreak;
             }
-            Serial.printf("[ALARM] network error: %s\n",
-                          HttpChecker::errorToString(result.error));
+            // If the station still claims to be connected but transport keeps
+            // failing, the SDK may have a stale association. Force a clean
+            // disconnect + reconnect instead of waiting for the SDK event.
+            // Сброс здесь — только отдельный reconnect-счётчик, единая
+            // серия (networkFailureStreak) при этом не прерывается.
+            if (transportFailureStreak >= WIFI_LINK_FAILURE_THRESHOLD
+                && WifiManager::isConnected()) {
+                Serial.printf("[WIFI] %u transport failures while connected, forcing reconnect\n",
+                              static_cast<unsigned>(transportFailureStreak));
+                transportFailureStreak = 0;
+                WifiManager::requestReconnect();
+            }
+            registerNetworkFailure(now, HttpChecker::errorToString(result.error));
         }
-        // If the station still claims to be connected but transport keeps
-        // failing, the SDK may have a stale association. Force a clean
-        // disconnect + reconnect instead of waiting for the SDK event.
-        if (transportFailureStreak >= WIFI_LINK_FAILURE_THRESHOLD
-            && WifiManager::isConnected()
-            && result.error != CheckError::LowMemory) {
-            Serial.printf("[WIFI] %u transport failures while connected, forcing reconnect\n",
-                          static_cast<unsigned>(transportFailureStreak));
-            transportFailureStreak = 0;
-            WifiManager::requestReconnect();
-        }
-        raiseAlarm(now);
     } else if (result.healthy) {
-        httpFailureStreak = 0;
+        resetNetworkFailureSeries();
         transportFailureStreak = 0;
         httpWarning = false;
         if (alarmActive) {
@@ -329,29 +380,9 @@ void applyResult(const CheckResult& result, uint32_t now) {
         Serial.printf("[OK] HTTP %d restored, streak=0\n", result.httpCode);
     } else {
         transportFailureStreak = 0;
-        if (httpFailureStreak < 255) {
-            ++httpFailureStreak;
-        }
-
-        if (alarmActive) {
-            Serial.printf("[ALARM] HTTP %d while active, streak=%u (no clear)\n",
-                          result.httpCode, static_cast<unsigned>(httpFailureStreak));
-            setState(AppState::Idle, now);
-        } else if (httpFailureStreak >= HTTP_FAILURE_THRESHOLD) {
-            httpWarning = false;
-            Serial.printf("[ALARM] HTTP %d (%u/%u) -> alert\n",
-                          result.httpCode,
-                          static_cast<unsigned>(httpFailureStreak),
-                          static_cast<unsigned>(HTTP_FAILURE_THRESHOLD));
-            raiseAlarm(now);
-        } else {
-            httpWarning = true;
-            Serial.printf("[WARN] HTTP %d (%u/%u)\n",
-                          result.httpCode,
-                          static_cast<unsigned>(httpFailureStreak),
-                          static_cast<unsigned>(HTTP_FAILURE_THRESHOLD));
-            setState(AppState::Idle, now);
-        }
+        char httpLabel[16];
+        snprintf(httpLabel, sizeof(httpLabel), "HTTP %d", result.httpCode);
+        registerNetworkFailure(now, httpLabel);
     }
 
     refreshStatus(now, true);

@@ -28,9 +28,11 @@ The device:
 - prints diagnostics to Serial: reset reason, Wi-Fi state, NTP, HTTP code,
   response time and free heap.
 
-A single 4xx/5xx response is only a warning (no alarm). An active alarm is
-cleared only by a successful 2xx/3xx response. Losing Wi-Fi does not clear an
-active alarm.
+Five consecutive failed checks — network errors (`ConnectFailed`/`Timeout`/
+`BadResponse`) or responses outside the 200–399 range — count as an alarm;
+fewer than five in a row are only a warning. `LowMemory` is reported in Serial
+only. An active alarm is cleared only by a successful 2xx/3xx response. Losing
+Wi-Fi does not clear an active alarm.
 
 TLS certificates are not validated (`setInsecure()`): the firmware reports host
 availability, not connection security.
@@ -143,7 +145,7 @@ All settings live in `include/config.h`. The main ones:
 | `WIFI_SSID`, `WIFI_PASSWORD` | Required; the template uses `"REPLACE_ME"` |
 | `TARGET_HOST`, `TARGET_PORT`, `TARGET_PATH` | Target host; defaults to `example.com:443/` |
 | `CHECK_INTERVAL_MS` | Check interval (60 s by default) |
-| `HTTP_FAILURE_THRESHOLD` | Consecutive 4xx/5xx responses that trigger an alarm (2) |
+| `NETWORK_FAILURE_THRESHOLD` | Consecutive failed checks (network errors or HTTP outside 200–399) that trigger an alarm (5) |
 | `STATE_STORE_START_ALARM` | Status when a new record is created: 0 — normal, 1 — alarm |
 | `STATE_STORE_START_*` | Start date/time (UTC) when EEPROM has no valid record |
 | `PIN_I2C_SDA`, `PIN_I2C_SCL` | OLED I2C pins |

@@ -5,10 +5,10 @@ Drives test/stage6_test/server/code.txt while watching the ESP8266 serial log.
 Steps:
   0. 200 -> expect initial OK
   1. 404 -> expect first warning
-  2. 404 -> expect alarm (2/2)
+  2. four more 404s -> expect alarm (5/5)
   3. 200 -> expect alarm cleared
-  4. 404 -> expect warning
-  5. close -> expect network error alarm
+  4. 404 -> expect warning (1/5)
+  5. close repeatedly -> expect alarm on the mixed 5th failure
   6. 404 -> expect "while active", no clear
   7. 200 -> expect clear, then force WiFi.disconnect()
   8. expect Idle -> WifiConnecting
@@ -26,7 +26,7 @@ import serial
 BASE = os.path.dirname(os.path.abspath(__file__))
 CODE_FILE = os.path.join(BASE, "server", "code.txt")
 PORT = sys.argv[1] if len(sys.argv) > 1 else "COM3"
-TOTAL_TIMEOUT = 150
+TOTAL_TIMEOUT = 240
 
 
 def set_code(value):
@@ -64,7 +64,7 @@ def main():
         elif step == 1 and "[WARN] HTTP 404" in line:
             step = 2
             print("HARNESS: first 404 warning seen", flush=True)
-        elif step == 2 and "[ALARM] HTTP 404 (2/2)" in line:
+        elif step == 2 and "[ALARM] HTTP 404 (5/5)" in line:
             step = 3
             set_code("200")
         elif step == 3 and "[OK] HTTP 200 restored" in line:
@@ -73,7 +73,7 @@ def main():
         elif step == 4 and "[WARN] HTTP 404" in line:
             step = 5
             set_code("close")
-        elif step == 5 and "[ALARM] network error" in line:
+        elif step == 5 and "(5/5) -> alert" in line:
             step = 6
             set_code("404")
         elif step == 6 and "HTTP 404 while active" in line:

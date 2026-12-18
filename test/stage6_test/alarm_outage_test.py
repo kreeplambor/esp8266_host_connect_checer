@@ -56,7 +56,7 @@ def main():
     ser.reset_input_buffer()
 
     start = time.time()
-    got = read_until(ser, start, {"alarm": "[ALARM] HTTP 404 (2/2)"}, 60)
+    got = read_until(ser, start, {"alarm": "[ALARM] HTTP 404 (5/5)"}, 90)
     if not got["alarm"]:
         print("TEST: alarm did not trigger", flush=True)
         ser.close()

@@ -2,7 +2,7 @@
 
 Verifies that the alarm flag and the status duration survive a reset:
   1. erase EEPROM and reset -> firmware seeds a fresh record;
-  2. two 404s -> alarm, force commit, reset -> alarm restored, duration kept;
+  2. five 404s -> alarm, force commit, reset -> alarm restored, duration kept;
   3. 200 -> alarm cleared, force commit, reset -> "no alarm" restored.
 """
 
@@ -99,10 +99,10 @@ def main():
         ser.close()
         return 1
 
-    # Alarm: two consecutive 404 responses.
+    # Alarm: five consecutive 404 responses.
     print("HARNESS: server -> 404 (alarm expected)", flush=True)
     set_code("404")
-    if not wait_for(ser, lambda s: "[ALARM] HTTP 404 (2/2) -> alert" in s, 90, start, "alarm"):
+    if not wait_for(ser, lambda s: "[ALARM] HTTP 404 (5/5) -> alert" in s, 90, start, "alarm"):
         ser.close()
         return 1
 
@@ -120,7 +120,9 @@ def main():
         ser.close()
         return 1
     wait_for(ser, lambda s: "[ALARM] HTTP 404 while active" in s, 90, start, "alarm after reboot")
-    after = last_duration(ser, 10, start)
+    # После перезагрузки [UI] может появиться только после NTP-синка или
+    # таймаута фоновой загрузки (60 с), поэтому окно чтения длиннее.
+    after = last_duration(ser, 75, start)
     if after is None:
         print("HARNESS: no duration after reboot", flush=True)
         ser.close()
